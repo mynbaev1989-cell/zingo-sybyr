@@ -131,4 +131,17 @@ export type ZnsDoctorProbeResult = {
 
 1. **Zero passive-screen network leaks (`MixnetDoctor.tsx:74`):** opening `History`, `Messages`, `Receive`, `Addressbook`, or `MixnetDoctor` fires **0** network calls until explicit user action.
 2. **Design discipline (`DESIGN.md` + `frontend-design` + `unslop`):** use existing CSS tokens only (`--fg-nym`, `--fg-accent`, `--fg-warning`, `--fg-danger`); sentence case; active verbs; bold visual emphasis reserved strictly for the red **Address Mismatch** alert.
-3. **Hard Feature Freeze:** **Sunday Dec 20, 15:00 UTC+5** → fresh-clone test at 15:30 → `humanizer` README pass + SVG diagrams → 2:40 dual-wallet (`Ctrl+K`: Mainnet `zechariah.zcash` + Testnet `zingosybyr.zcash`) demo → Telegram `t.me/zcashkz/595` (tag all 3 teammates) + **2 form submissions** on `buildz.cash/submit` before **21:00 UTC+5**.
+3. **Hard Feature Freeze:** **Sunday Dec 20, 15:00 UTC+5** → fresh-clone test at 15:30 → `humanizer` README pass + SVG diagrams → 2:40 dual-wallet (`Ctrl+K`: Mainnet `zechariah.zcash` + Testnet `zingosybyr.zcash`) demo → Telegram `t.me/zcashkz/595` (tag all 4 teammates) + **2 form submissions** on `buildz.cash/submit` before **21:00 UTC+5**.
+
+---
+
+## 6. Judge-Verification & Upstream Packaging Upgrades (v2.1 · Track 4 / Architect)
+
+To beat 93–96/100 elite submissions on the official ZBW rubric (`Functionality 30%`, `Use of Zcash 25%` [Tie-breaker #1], `Usefulness 20%`, `Privacy & Security 15%`, `Code & Docs 10%`), package these 6 lightweight evidence artifacts before submission:
+
+1. **`FINDINGS.md` + Upstream Draft PR / Compare Link:** Document verified real-code findings `F-01`–`F-06` (`socks5_fetch.rs` GET-only clearnet leak, `from_utf8_lossy` binary avatar corruption, `light.zcash.me` `status`/`with_proof` vs `zcashname-sdk@0.12.0` drift, `*.supabase.co` avatar CSP boundary, shielded History own-UA leak, `Role::PriceFetch` desktop `session_dial` vs mobile 2-exit) and link a clean Draft PR / compare branch (`zingolib` `feat/mixnet-post`).
+2. **GitHub Actions CI (`.github/workflows/sybyr-ci.yml`):** Fast Ubuntu CI job running `public/znsIdentity.test.js` (Attacks A1/A2/A4/A5), Sybyr Jest suite (Attack A3), and `tokens.test.ts` (Attack A6) so the submitted commit displays a green ✅ badge directly on GitHub.
+3. **Deterministic Test Vectors (`vectors/sybyr-vectors.json` + `SHA256SUMS`):** Shared JSON fixture verified by Rust & Node/Jest covering `ZNS:claim` pricing + 2% buffer across lengths 1..15 + `forever`, SSRF URL rejections, PNG/JPEG/WebP vs SVG magic bytes, address-spoofing mismatch, and `sybyr:<name>` Reply-To parsing.
+4. **Multi-Run Measurements (`docs/MEASUREMENTS.md`):** `N = 5` real measured runs comparing Clearnet vs Nym Cold vs Nym Warm (`session_dial`) vs RAM Cache (`0 ms`) on `light.zcash.me` and `zcash.me/api/lookup/zechariah`, plus verified `0` outbound clearnet packets when Nym is enabled.
+5. **GitHub Release (`build-weekend-2026`) + `sybyr-verification-build-weekend-2026.zip`:** Attach zipped outputs of `yarn sybyr:verify`, 6-attack security logs, `SHA256SUMS`, `MEASUREMENTS.md`, and live `testnet.zecblock.com` txids to the exact submitted commit so judges can audit every claim in 15 seconds without compiling locally.
+6. **High-Signal Telegram + YouTube Packaging:** 2:40 1080p video with a clean 16:9 opening cover (`Clearnet ZNS Leak → Nym Mixnet Identity`), YouTube mirror link, crisp factual Telegram post (`GitHub · Release · Findings · Upstream PR · YouTube` + `@handles` of all 4 teammates), and zero marketing hype.
