@@ -3,7 +3,7 @@ import styles from "../Send.module.css";
 import { AddressBookEntryClass, AddressKindEnum, ServerChainNameEnum, ToAddrClass } from "../../appstate";
 import Utils from "../../../utils/utils";
 import { ContextApp } from "../../../context/ContextAppState";
-import { isSameZnsAlias, isZnsAlias, extractZnsName } from "../../../utils/zns";
+import { detectSpoofRisk, isSameZnsAlias, isZnsAlias, extractZnsName } from "../../../utils/zns";
 import { shell } from "../../../electronBridge";
 import ContactPicker from "../../common/ContactPicker";
 import ScanQrModal from "../../common/ScanQrModal";
@@ -14,6 +14,7 @@ import { ZEC_SWAP_CHAIN } from "../../appstate/classes/AddressBookEntryClass";
 import RecipientStatusType from "./RecipientStatusType";
 import { recipientVerdict } from "../recipientVerdict";
 import NameResult, { NameLookup, nameQueryOf, useNameLookup } from "./NameResult";
+import ZnsProfileCard from "./ZnsProfileCard";
 import {
   ArrowUpDownIcon,
   BookUserIcon,
@@ -143,6 +144,7 @@ const ToAddrBox = ({
   // ZNS resolution state. `znsAlias` is persisted via `toaddr.znsAlias` so the
   // badge survives Send ↔ AddressBook navigation. `znsStatus` is purely transient.
   const [znsAlias, setZnsAliasLocal] = useState<string>(toaddr.znsAlias);
+  const [lookupRetry, setLookupRetry] = useState<number>(0);
   const [contactsOpen, setContactsOpen] = useState<boolean>(false);
   const [saveContactOpen, setSaveContactOpen] = useState<boolean>(false);
   const [scanOpen, setScanOpen] = useState<boolean>(false);
@@ -198,7 +200,8 @@ const ToAddrBox = ({
   // and shown under the field. It goes into the field only when the user picks
   // it, so nothing replaces what they are still typing.
   const nameQuery = znsAlias ? "" : nameQueryOf(toLocal);
-  const lookup: NameLookup = useNameLookup(nameQuery, serverChainName);
+  const lookup: NameLookup = useNameLookup(nameQuery, serverChainName, lookupRetry);
+  const spoofRisk = detectSpoofRisk(toLocal);
 
   const pickName = (name: string, address: string) => {
     setZnsAlias(name);
@@ -374,7 +377,10 @@ const ToAddrBox = ({
   // for it instead.
   let said: React.ReactNode = null;
   let addressTone: FieldTone = "neutral";
-  if (!nameQuery && addressIsValid === -1) {
+  if (!nameQuery && spoofRisk) {
+    said = <span>Suspicious characters in recipient name. Use plain Latin letters and numbers.</span>;
+    addressTone = "invalid";
+  } else if (!nameQuery && addressIsValid === -1) {
     said = <span>{t(addressError ?? "send.to-invalid")}</span>;
     addressTone = "invalid";
   } else if (duplicateOfIndex !== undefined) {
@@ -505,8 +511,11 @@ const ToAddrBox = ({
               : undefined
           }
           onPick={pickName}
+          onRetry={() => setLookupRetry((value) => value + 1)}
         />
       )}
+
+      {znsAlias && <ZnsProfileCard name={znsAlias} chain={serverChainName} znsAddress={toLocal} />}
 
       {scanOpen && (
         <ScanQrModal
