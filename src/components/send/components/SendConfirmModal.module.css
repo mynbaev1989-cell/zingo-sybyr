@@ -352,3 +352,22 @@
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
 }
+
+.replyToOption {
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+}
+
+.replyToOption label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  cursor: pointer;
+}
+
+.replyToHelp {
+  margin: 4px 0 0 24px;
+  color: var(--fg-muted);
+}
