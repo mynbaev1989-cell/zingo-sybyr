@@ -39,7 +39,7 @@
 
   <rect x="44" y="264" width="240" height="38" rx="6" fill="#2A1215" stroke="#F85149" stroke-width="1" />
   <text x="54" y="280" fill="#FFA198" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">0 direct fetch() · 0 remote &lt;img&gt;</text>
-  <text x="54" y="294" fill="#FF7B72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">0 passive-screen network calls</text>
+  <text x="54" y="294" fill="#FF7B72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">0 passive ZNS / Zcash.me calls</text>
 
   <!-- Arrow 1 -> 2 -->
   <line x1="300" y1="205" x2="338" y2="205" stroke="#F4B728" stroke-width="2" marker-end="url(#arrow-gold)" />

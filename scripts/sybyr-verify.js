@@ -45,7 +45,12 @@ async function checkVectors() {
   }
 
   // Вызываем реальный производственный public/znsIdentity.js с нулевым допуском (0 zats) и негативными кейсами
-  const { createZnsIdentity, sniffImageMime } = require(path.join(ROOT, "public", "znsIdentity.js"));
+  const {
+    createZnsIdentity,
+    sniffImageMime,
+    validateResolverUrl,
+    isAvatarHost,
+  } = require(path.join(ROOT, "public", "znsIdentity.js"));
   const testTreasury = "utest1" + "t".repeat(70);
   const testUa = "utest1" + "q".repeat(70);
   const zns = createZnsIdentity({
@@ -72,6 +77,52 @@ async function checkVectors() {
       if (c.expected_reason && out.reason !== c.expected_reason) {
         throw new Error(`Vector ${c.id}: reason ${out.reason} !== ${c.expected_reason}`);
       }
+    }
+  }
+
+  // Проверяем ssrf_url_guard векторы против production validateResolverUrl / isAvatarHost
+  for (const okUrl of parsed.ssrf_url_guard.mixnet_post_allowed) {
+    if (!validateResolverUrl(okUrl)) throw new Error(`SSRF vector allowed POST rejected: ${okUrl}`);
+  }
+  for (const okAvatar of parsed.ssrf_url_guard.mixnet_fetch_bytes_allowed) {
+    if (!isAvatarHost(new URL(okAvatar).hostname)) throw new Error(`SSRF vector allowed avatar rejected: ${okAvatar}`);
+  }
+  for (const badAvatar of parsed.ssrf_url_guard.mixnet_fetch_bytes_rejected) {
+    const u = validateResolverUrl(badAvatar.url);
+    if (u && isAvatarHost(u.hostname)) throw new Error(`SSRF vector bad avatar accepted: ${badAvatar.url}`);
+  }
+
+  // Проверяем profile/verdict векторы spoof_shield против production zns.profile()
+  for (const c of parsed.spoof_shield.cases) {
+    if (!c.profile_username) continue;
+    const bare = c.input.replace(/\.(?:zcash|zec)$/i, "");
+    const payload = {
+      username: c.profile_username,
+      address: c.profile_address || "u1" + "a".repeat(32),
+      address_verified: Boolean(c.profile_address_verified),
+      zns_active: true,
+    };
+    const profZns = createZnsIdentity({
+      getNative: () => ({
+        mixnet_fetch_bytes: async () =>
+          JSON.stringify({
+            status: 200,
+            content_type: "application/json",
+            body_base64: Buffer.from(JSON.stringify(payload), "utf8").toString("base64"),
+            rtt_ms: 1,
+          }),
+      }),
+    });
+    const profOut = await profZns.profile(bare, "main", { znsAddress: c.zns_address });
+    if (!profOut.ok) throw new Error(`Spoof vector ${c.id}: expected ok profile, got ${profOut.reason}`);
+    if (typeof c.expected_suffixed_clone === "boolean" && profOut.profile.isSuffixedClone !== c.expected_suffixed_clone) {
+      throw new Error(`Spoof vector ${c.id}: isSuffixedClone ${profOut.profile.isSuffixedClone} !== ${c.expected_suffixed_clone}`);
+    }
+    if (typeof c.expected_mismatch === "boolean" && profOut.addressMismatch !== c.expected_mismatch) {
+      throw new Error(`Spoof vector ${c.id}: addressMismatch ${profOut.addressMismatch} !== ${c.expected_mismatch}`);
+    }
+    if (c.expected_verdict && profOut.verdict !== c.expected_verdict) {
+      throw new Error(`Spoof vector ${c.id}: verdict ${profOut.verdict} !== ${c.expected_verdict}`);
     }
   }
 

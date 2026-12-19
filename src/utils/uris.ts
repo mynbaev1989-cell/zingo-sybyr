@@ -12,6 +12,7 @@ export class ZcashURITarget {
   message?: string;
   memoBase64?: string;
   memoString?: string;
+  znsAlias?: string;
 
   // A default constructor that creates a basic Target
   constructor(address?: string, amount?: number, memo?: string) {

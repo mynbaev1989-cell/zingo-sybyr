@@ -93,4 +93,15 @@ describe("refreshZnsContacts", () => {
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(result.notFound).toBe(1);
   });
+
+  it("short-circuits immediately on mixnet-unavailable instead of stalling across every contact", async () => {
+    const resolve = jest.fn(async () => ({ ok: false as const, reason: "mixnet-unavailable" as const }));
+    const result = await refreshZnsContacts([make("a", "a.zcash"), make("b", "b.zcash"), make("c", "c.zcash")], chain, {
+      resolve: resolve as any,
+      wait: async () => undefined,
+      random: () => 0,
+    });
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ updates: [], unchanged: 0, notFound: 0, failed: 3, mixnetUnavailable: true });
+  });
 });

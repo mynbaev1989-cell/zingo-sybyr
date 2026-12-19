@@ -5,7 +5,7 @@ import { ContextApp } from "../../context/ContextAppState";
 import { ipcRenderer, native } from "../../electronBridge";
 import { ZcashURITarget } from "../../utils/uris";
 import Utils from "../../utils/utils";
-import { matchesChain, resolvePrivateName, validZnsName } from "../../utils/znsReverse";
+import { PrivateNameError, matchesChain, resolvePrivateName, validZnsName } from "../../utils/znsReverse";
 import { AddressKindEnum, ToAddrClass, WalletType } from "../appstate";
 import { useSwapAddresses } from "../swap/useSwapAddresses";
 import AlertBanner from "../ui/AlertBanner";
@@ -53,7 +53,7 @@ type Props = {
 const owns = async (address: string) => JSON.parse(await native.check_my_address(address))?.is_wallet_address === true;
 
 export default function ClaimZnsModal({ currentWallet, renameWallet, pending, setPending, onClose }: Props) {
-  const { addressesUnified, zecPrice, sendPageState, setSendTo, valueTransfers } = useContext(ContextApp);
+  const { addressesUnified, zecPrice, sendPageState, setSendTo, valueTransfers, totalBalance } = useContext(ContextApp);
   const navigate = useNavigate();
   const chain = currentWallet.chain_name;
   const swaps = useSwapAddresses();
@@ -83,6 +83,8 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
   const valid = validZnsName(name) && addresses.includes(address) && terms.some((t) => t.value === term);
   const memo = `ZNS:claim:${term}:${name}:${address}`;
   const ready = quote && valid && quote.memo === memo ? quote.estimatedZats : null;
+  // Require strictly more than the claim price because ZIP-317 adds a non-zero network fee.
+  const insufficient = ready !== null && Math.round(totalBalance.totalSpendableBalance * 1e8) <= ready;
   const edit = () => {
     setQuote(null);
     setError("");
@@ -172,7 +174,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
   };
 
   const review = () => {
-    if (!ready || !quote || hasDraft) return;
+    if (!ready || !quote || hasDraft || insufficient) return;
     if (Date.now() >= quote.expires) {
       edit();
       setError("The quote expired. Check the name and price again.");
@@ -228,9 +230,13 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
           }
         }
         if (mounted.current) setVerified(true);
-      } catch {
+      } catch (err) {
         if (mounted.current) {
-          setError("Registration could not be verified for this address yet. Check again later without paying again.");
+          setError(
+            err instanceof PrivateNameError && err.reason === "mixnet-unavailable"
+              ? "Nym mixnet is unavailable. Turn on Nym and retry without paying again."
+              : "Registration could not be verified for this address yet. Check again later without paying again.",
+          );
         }
       } finally {
         busyRef.current = false;
@@ -302,7 +308,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
             Cancel
           </Button>
           {ready ? (
-            <Button variant="primary" disabled={hasDraft} onClick={review}>
+            <Button variant="primary" disabled={hasDraft || insufficient} onClick={review}>
               Review in Send
             </Button>
           ) : (
@@ -352,6 +358,9 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
         <AlertBanner tone="warning">Create a shielded Unified Address in Receive first.</AlertBanner>
       )}
       {hasDraft && <AlertBanner tone="warning">Finish or clear your existing Send draft first.</AlertBanner>}
+      {insufficient && (
+        <AlertBanner tone="warning">Insufficient spendable balance to cover this claim and network fee.</AlertBanner>
+      )}
       {error && <AlertBanner tone="warning">{error}</AlertBanner>}
       {ready && quote && (
         <>

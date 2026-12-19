@@ -105,6 +105,7 @@ function parseStrictHttps(raw) {
     return null;
   }
   // URL drops ":443" for https, so any remaining port is not 443.
+  if (url.href.length > 2048) return null;
   if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
   if (!isPublicDnsHost(url.hostname)) return null;
   return url;
@@ -176,6 +177,10 @@ function expiresAtOf(reg) {
 }
 
 const HEX64_RE = /^[0-9a-f]{64}$/i;
+const VK_RE = {
+  main: /^u(?:view|ivk)1[a-z0-9]{1,1024}$/,
+  test: /^u(?:view|ivk)test1[a-z0-9]{1,1024}$/,
+};
 
 // Optional registration metadata: copied only when well-formed.
 function copyRegMeta(target, reg) {
@@ -226,6 +231,7 @@ function createZnsIdentity(deps) {
   const reverseCache = new Map();
   const viewingKeys = { main: null, test: null };
   let resolverEpoch = 0;
+  let resolverQueue = Promise.resolve();
 
   function cacheGet(map, key) {
     const hit = map.get(key);
@@ -289,7 +295,13 @@ function createZnsIdentity(deps) {
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     const started = now();
     try {
-      const res = await clearnetFetch(url, { ...init, redirect: "error", signal: controller.signal });
+      const res = await clearnetFetch(url, {
+        ...init,
+        redirect: "error",
+        credentials: "omit",
+        cache: "no-store",
+        signal: controller.signal,
+      });
       let body;
       if (res.body && typeof res.body.getReader === "function") {
         const reader = res.body.getReader();
@@ -300,6 +312,7 @@ function createZnsIdentity(deps) {
           if (done) break;
           total += value.byteLength;
           if (total > maxBytes) {
+            reader.cancel().catch(() => {});
             controller.abort();
             throw new ZnsError("network", "response too large");
           }
@@ -318,17 +331,39 @@ function createZnsIdentity(deps) {
     }
   }
 
+  // If the mixnet is still bootstrapping, stalled, or reconnecting when a call hits a
+  // deadline, classify it as mixnet-unavailable so failover does not hang 15s per endpoint.
+  async function isNymNotReady(err) {
+    const msg = String((err && err.message) || err || "");
+    if (!/\bDeadline\b|no answer within/i.test(msg)) return false;
+    const native = getNative();
+    if (!native || typeof native.network_status !== "function") return false;
+    try {
+      const parsed = JSON.parse(await native.network_status());
+      const state = parsed && parsed.nym ? parsed.nym.state : null;
+      return !state || state !== "ready";
+    } catch {
+      return false;
+    }
+  }
+
   // One JSON-RPC POST. Nym first; clearnet only on explicit opt-in.
   async function postJson(url, payload, opts) {
     const body = JSON.stringify(payload);
     let res;
     try {
-      const custom = customResolver();
-      if (custom && url === custom.url) await nativeCall("set_zns_custom_host", new URL(url).hostname);
+      const active = customResolver();
+      if (active && url === active.url) {
+        await nativeCall("set_zns_custom_host", new URL(url).hostname);
+        if (customResolver() !== active) throw new ZnsError("network", "resolver changed");
+      }
       const raw = JSON.parse(await nativeCall("mixnet_post", url, body, "application/json", REQUEST_TIMEOUT_MS));
       res = { status: raw.status, body: Buffer.from(String(raw.body ?? ""), "utf8"), rttMs: raw.rtt_ms, route: "nym" };
     } catch (e) {
-      const unavailable = (e instanceof ZnsError && e.reason === "mixnet-unavailable") || isMixnetUnavailable(e);
+      const unavailable =
+        (e instanceof ZnsError && e.reason === "mixnet-unavailable") ||
+        isMixnetUnavailable(e) ||
+        (await isNymNotReady(e));
       if (!unavailable) throw e instanceof ZnsError ? e : new ZnsError("network", e && e.message);
       if (!wantsClearnet(opts)) throw new ZnsError("mixnet-unavailable");
       res = await clearnetRequest(
@@ -337,7 +372,7 @@ function createZnsIdentity(deps) {
         CLEARNET_MAX_BYTES,
       );
     }
-    if (res.status < 200 || res.status > 299) throw new ZnsError("network", `HTTP ${res.status}`);
+    if (!(res.status >= 200 && res.status <= 299)) throw new ZnsError("network", `HTTP ${res.status}`);
     let json;
     try {
       json = JSON.parse(res.body.toString("utf8"));
@@ -345,7 +380,8 @@ function createZnsIdentity(deps) {
       throw new ZnsError("network", "invalid JSON");
     }
     if (!json || typeof json !== "object" || Array.isArray(json)) throw new ZnsError("network", "invalid JSON-RPC");
-    if (json.error) throw new ZnsError("network", "rpc error");
+    if (json.jsonrpc !== "2.0" || json.id !== payload.id) throw new ZnsError("network", "invalid JSON-RPC");
+    if (json.error !== undefined && json.error !== null) throw new ZnsError("network", "rpc error");
     if (!Object.prototype.hasOwnProperty.call(json, "result")) throw new ZnsError("network", "missing result");
     return { result: json.result, route: res.route, rttMs: safeRttMs(res.rttMs) };
   }
@@ -551,13 +587,23 @@ function createZnsIdentity(deps) {
     try {
       // Always fetch both treasury_address and availability strictly from built-in endpoints
       // so a custom resolver can neither redirect claim funds nor spoof availability for a taken name.
+      const epoch = resolverEpoch;
       const status = await rpc(c, "status", {}, opts, true);
       const treasury = status.result && status.result.treasury_address;
       // Always the live treasury, never the SDK's hard-coded registryAddress.
       if (typeof treasury !== "string" || !UA_RE[c].test(treasury)) return { ok: false, reason: "network" };
-      rememberViewingKey(c, status.result);
+      if (status.route === "nym" && epoch === resolverEpoch) rememberViewingKey(c, status.result);
       const found = await rpc(c, "resolve", { query: name }, opts, true);
-      if (found.result !== null && typeof found.result !== "object") return { ok: false, reason: "network" };
+      if (
+        found.result !== null &&
+        (!found.result ||
+          typeof found.result !== "object" ||
+          Array.isArray(found.result) ||
+          typeof found.result.address !== "string" ||
+          !UA_RE[c].test(found.result.address))
+      ) {
+        return { ok: false, reason: "network" };
+      }
       const usdPrice = claimUsd(name, term);
       const zecUsd = opts && opts.zecUsdPrice;
       return {
@@ -578,7 +624,7 @@ function createZnsIdentity(deps) {
 
   function rememberViewingKey(chain, status) {
     const vk = status && (status.viewing_key ?? status.uivk);
-    if (typeof vk === "string") viewingKeys[chain] = vk;
+    if (typeof vk === "string" && VK_RE[chain].test(vk)) viewingKeys[chain] = vk;
   }
 
   // Nym only: the doctor exists to test the private route.
@@ -589,11 +635,14 @@ function createZnsIdentity(deps) {
     const epoch = resolverEpoch;
     try {
       const { result, rttMs, endpoint } = await rpc(c, "status", {}, null);
+      if (!result || typeof result !== "object" || Array.isArray(result)) {
+        throw new ZnsError("network", "invalid status");
+      }
       // Registry viewing key only from built-in endpoints (like the treasury in
       // claimInfo): a custom resolver must not plant a key the user then trusts.
       if (epoch === resolverEpoch && ENDPOINTS[c].includes(endpoint)) rememberViewingKey(c, result);
       const out = { ok: true, endpoint, status: 200, rttMs };
-      if (result && Number.isSafeInteger(result.synced_height) && result.synced_height >= 0) {
+      if (Number.isSafeInteger(result.synced_height) && result.synced_height >= 0) {
         out.syncedHeight = result.synced_height;
       }
       if (viewingKeys[c]) out.viewingKey = viewingKeys[c];
@@ -615,9 +664,20 @@ function createZnsIdentity(deps) {
     };
   }
 
-  async function setResolverUrl(rawUrl, chain) {
+  async function setResolverUrlImpl(rawUrl, chain) {
     const c = chainOf(chain);
     if (!c) return { ok: false, reason: "unsupported-chain" };
+    if (custom === undefined && store) {
+      let saved;
+      try {
+        saved = store.get(STORE_KEY);
+      } catch {
+        return { ok: false, reason: "storage-error" };
+      }
+      const savedChain = saved && chainOf(saved.chain);
+      const savedUrl = saved && typeof saved.url === "string" ? validateResolverUrl(saved.url) : null;
+      custom = savedChain && savedUrl ? { url: savedUrl.href.replace(/\/$/, ""), chain: savedChain } : null;
+    }
     const current = customResolver();
     const prevHost = current ? new URL(current.url).hostname : null;
     if (rawUrl === null || rawUrl === "") {
@@ -628,17 +688,19 @@ function createZnsIdentity(deps) {
         } catch {
           return { ok: false, reason: "storage-error" };
         }
-        try {
-          await nativeCall("set_zns_custom_host", null);
-        } catch {
-          // Clearing JS state is enough to stop using the host.
-        }
         custom = null;
       }
       resolverEpoch += 1;
       resolveCache.clear();
       reverseCache.clear();
       viewingKeys[c] = null;
+      if (ownsCustom) {
+        try {
+          await nativeCall("set_zns_custom_host", null);
+        } catch {
+          // Clearing JS state is enough to stop using the host.
+        }
+      }
       return { ok: true, customUrl: null };
     }
     const url = validateResolverUrl(rawUrl);
@@ -667,6 +729,12 @@ function createZnsIdentity(deps) {
     reverseCache.clear();
     viewingKeys[c] = null;
     return { ok: true, customUrl: clean };
+  }
+
+  function setResolverUrl(rawUrl, chain) {
+    const run = resolverQueue.then(() => setResolverUrlImpl(rawUrl, chain));
+    resolverQueue = run.catch(() => {});
+    return run;
   }
 
   return { resolve, reverse, profile, claimInfo, doctorProbe, getResolverConfig, setResolverUrl };

@@ -767,6 +767,49 @@ describe("SendConfirmModal review", () => {
       await waitFor(() => expect(sendTransaction).toHaveBeenCalledTimes(1));
       expect(sendTransaction.mock.calls[0][0][0].memo).toBeUndefined();
     });
+
+    it("enforces Attack A3 mismatch-lock for a saved ZNS contact even when recipient.znsAlias is empty", async () => {
+      const znsAddress = "u1znsregistrysavedcontact000000";
+      const profileAddress = "u1profilemismatchcontact0000000";
+      const savedContact = new AddressBookEntryClass(
+        "Alice (alice.zcash)",
+        znsAddress,
+        ServerChainNameEnum.mainChainName,
+        "ZEC",
+        "alice.zcash",
+      );
+      (ipcRenderer.invoke as jest.Mock).mockImplementation(async (channel: string) => {
+        if (channel === "zns:profile") {
+          return {
+            ok: true,
+            profile: {
+              username: "alice",
+              displayName: "Alice",
+              address: profileAddress,
+              addressVerified: true,
+              znsActive: true,
+              isSuffixedClone: false,
+              lastVerifiedAt: null,
+              bio: null,
+              location: null,
+              avatarDataUri: null,
+              links: [],
+            },
+            addressMismatch: true,
+            verdict: "address-mismatch",
+            route: "nym",
+            rttMs: 12,
+          };
+        }
+        return true;
+      });
+      render(<SendConfirmModal {...makeProps({ toaddr: { to: znsAddress, znsAlias: "" } })} />, {
+        contextOverrides: { currentWallet: mainnetWallet, addressBook: [savedContact] },
+      });
+      expect(await screen.findByText(/Address mismatch\. ZNS remains the payment source\./i)).toBeInTheDocument();
+      expect(screen.getByText("alice.zcash")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Confirm & send/ })).toBeDisabled();
+    });
   });
 
   it("Tests that the fee, the privacy, the route and the total are stated once", () => {

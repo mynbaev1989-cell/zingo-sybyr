@@ -568,10 +568,10 @@ const ToAddrBox = ({
           modalIsOpen={contactsOpen}
           closeModal={() => setContactsOpen(false)}
           onSelect={(address) => {
-            // Straight into the field, so the same validation, ZNS check and
-            // contact badge run as if it had been typed; clear any prior ZNS alias
-            // so pre-sign recheck never overwrites the newly selected contact.
-            setZnsAlias("");
+            // Preserve the saved ZNS alias when selecting a ZNS contact so ZnsProfileCard
+            // and Attack A3 mismatch-lock stay active; clear it for plain address contacts.
+            const pickedAlias = zcashContacts.find((c) => c.address === address)?.znsAlias ?? "";
+            setZnsAlias(pickedAlias);
             setToLocal(address);
             updateToField(address, null, null);
           }}

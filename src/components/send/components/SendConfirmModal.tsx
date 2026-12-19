@@ -18,7 +18,7 @@ import getSendManyJSON, { canCarryReplyToMemo } from "./getSendManyJSON";
 import SendManyJsonType from "./SendManyJSONType";
 import { ipcRenderer, native } from "../../../electronBridge";
 import { showSnackbar } from "../../ui/Snackbar";
-import type { ZnsCheckType } from "../recheckZnsContacts";
+import { znsContactFor, type ZnsCheckType } from "../recheckZnsContacts";
 import { ContextApp } from "../../../context/ContextAppState";
 import { CheckIcon, CopyIcon, MailIcon, SquareArrowOutUpRightIcon, TriangleAlertIcon } from "lucide-react";
 import Icon from "../../ui/Icon";
@@ -192,10 +192,16 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
       const memo = (recipient.memo || "") + (recipient.memoReplyTo || "");
       return Utils.utf8ByteLength(`${replyToTag}${memo ? `\n${memo}` : ""}`) > 512;
     });
+  const znsAliasOf = (recipient: ToAddrClass): string =>
+    recipient.znsAlias || znsContactFor(recipient, addressBook, currentChainName)?.znsAlias || "";
   const profileLookupKey = JSON.stringify(
     recipients
-      .filter((recipient: ToAddrClass) => !!recipient.znsAlias)
-      .map((recipient: ToAddrClass) => ({ id: recipient.id, name: recipient.znsAlias, address: recipient.to })),
+      .map((recipient: ToAddrClass) => ({
+        id: recipient.id,
+        name: znsAliasOf(recipient),
+        address: recipient.to,
+      }))
+      .filter((row) => !!row.name),
   );
 
   useEffect(() => {
@@ -247,7 +253,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     if (profileChecksForKey !== profileLookupKey) return false;
     const result = profileChecks[recipient.id];
     return (
-      !!recipient.znsAlias &&
+      !!znsAliasOf(recipient) &&
       result?.ok === true &&
       (result.addressMismatch || result.profile.address !== recipient.to)
     );
@@ -255,10 +261,10 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   const profileCloneWarnings = recipients.filter((recipient: ToAddrClass) => {
     if (profileChecksForKey !== profileLookupKey) return false;
     const result = profileChecks[recipient.id];
-    return !!recipient.znsAlias && result?.ok === true && result.profile.isSuffixedClone;
+    return !!znsAliasOf(recipient) && result?.ok === true && result.profile.isSuffixedClone;
   });
   const mismatchKey = profileMismatches
-    .map((recipient: ToAddrClass) => `${recipient.id}:${recipient.znsAlias}:${recipient.to}`)
+    .map((recipient: ToAddrClass) => `${recipient.id}:${znsAliasOf(recipient)}:${recipient.to}`)
     .join("|");
   useEffect(() => {
     setAcknowledgedAddressMismatch(false);
@@ -649,7 +655,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
 
         {profileCloneWarnings.map((recipient: ToAddrClass) => (
           <div className={styles.znsCloneWarning} role="status" key={recipient.id}>
-            The Zcash.me profile for {recipient.znsAlias} is unverified and uses a numeric suffix.
+            The Zcash.me profile for {znsAliasOf(recipient)} is unverified and uses a numeric suffix.
           </div>
         ))}
         {profileMismatches.length > 0 && (
@@ -659,7 +665,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
               const result = profileChecks[recipient.id];
               return result?.ok ? (
                 <div className={styles.znsMismatchRow} key={recipient.id}>
-                  <span>{recipient.znsAlias}</span>
+                  <span>{znsAliasOf(recipient)}</span>
                   <span>ZNS: {Utils.trimToSmall(recipient.to, 9)}</span>
                   <span>Zcash.me: {Utils.trimToSmall(result.profile.address, 9)}</span>
                 </div>

@@ -88,12 +88,14 @@ const AddressBook: React.FC<AddressBookProps> = ({
     });
 
   const [currentLabel, setCurrentLabel] = useState<string>("");
+  const currentLabelRef = useRef<string>("");
+  currentLabelRef.current = currentLabel;
   const [currentAddress, setCurrentAddress] = useState<string>("");
-  const [addButtonEnabled, setAddButtonEnabled] = useState<boolean>(false);
   const [labelError, setLabelError] = useState<string | null>(null);
   const [addressError, setAddressError] = useState<string | null>(null);
   const [addressKind, setAddressKind] = useState<AddressKindEnum | undefined>(undefined);
   const [isZns, setIsZns] = useState<boolean>(false);
+  const [validatedAddressKey, setValidatedAddressKey] = useState<string | null>(null);
   // The name the address in the field was resolved from, while it is still
   // that address: the contact keeps it, to follow the name later.
   const [resolvedAlias, setResolvedAlias] = useState<{ alias: string; address: string } | null>(null);
@@ -143,10 +145,23 @@ const AddressBook: React.FC<AddressBookProps> = ({
     (entry) => !entry.own && (!editing || entry.label !== editing.label),
   );
 
+  const currentValidationKey = `${swapChain}:${currentChain}:${editing?.label ?? ""}:${currentAddress}`;
+  const addButtonEnabled =
+    !labelError &&
+    !addressError &&
+    unswappableChains.length === 0 &&
+    currentLabel.trim() !== "" &&
+    currentAddress !== "" &&
+    validatedAddressKey === currentValidationKey;
+
+  useEffect(() => {
+    setLabelError(validateLabel(currentLabel));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentLabel, editing, addressBook]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const _labelError = validateLabel(currentLabel);
       const { _addressError, _addressKind, _isZns, _resolvedAddress } = await validateAddress(currentAddress);
       if (cancelled) return;
       // A ZNS alias is filed under the address it resolves to, which is what
@@ -154,22 +169,21 @@ const AddressBook: React.FC<AddressBookProps> = ({
       // in the field; the alias is proposed as the label, to keep or change.
       if (_isZns && !_addressError && _resolvedAddress) {
         const alias = currentAddress.trim().toLowerCase();
-        if (currentLabel === "") setCurrentLabel(alias);
+        if (currentLabelRef.current === "") setCurrentLabel(alias);
         setResolvedAlias({ alias, address: _resolvedAddress });
         setCurrentAddress(_resolvedAddress);
         return;
       }
-      setLabelError(_labelError);
       setAddressError(_addressError);
       setAddressKind(_addressKind);
       setIsZns(_isZns);
-      setAddButtonEnabled(!_labelError && !_addressError && currentLabel.trim() !== "" && currentAddress !== "");
+      setValidatedAddressKey(!_addressError && currentAddress !== "" ? currentValidationKey : null);
     })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentLabel, currentAddress, swapChain, editing]);
+  }, [currentAddress, swapChain, editing, currentChain, addressBook]);
 
   // Which chains this address could belong to, recomputed as it is typed. The
   // delay keeps a half-typed address from being probed on every keystroke.
@@ -258,7 +272,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
     setEditing(null);
     setCurrentLabel("");
     setCurrentAddress("");
-    setAddButtonEnabled(false);
+    setValidatedAddressKey(null);
     setLabelError(null);
     setAddressError(null);
     setAddressKind(undefined);
@@ -353,11 +367,13 @@ const AddressBook: React.FC<AddressBookProps> = ({
         const error =
           result.reason === "not-found"
             ? t("addressbook.zns-not-found")
-            : result.reason === "network" || result.reason === "mixnet-unavailable"
-              ? t("addressbook.zns-failed")
-              : result.reason === "unsupported-chain"
-                ? t("addressbook.zns-unsupported")
-                : t("addressbook.zns-invalid");
+            : result.reason === "mixnet-unavailable"
+              ? "Nym mixnet is unavailable. Turn on Nym to resolve .zcash names."
+              : result.reason === "network"
+                ? t("addressbook.zns-failed")
+                : result.reason === "unsupported-chain"
+                  ? t("addressbook.zns-unsupported")
+                  : t("addressbook.zns-invalid");
         return { _addressError: error, _addressKind: undefined, _isZns: false };
       }
       // By the name, not the text: the same registration through the other suffix is the same contact.
@@ -564,6 +580,17 @@ const AddressBook: React.FC<AddressBookProps> = ({
               <Button variant="quiet" onClick={() => setZnsRefreshReview(null)}>
                 Cancel
               </Button>
+              {znsRefreshReview.failed > 0 && (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setZnsRefreshReview(null);
+                    void refreshContacts();
+                  }}
+                >
+                  Retry via Nym
+                </Button>
+              )}
               <Button
                 variant="primary"
                 disabled={znsRefreshReview.updates.length === 0}
@@ -600,6 +627,10 @@ const AddressBook: React.FC<AddressBookProps> = ({
                 </div>
               ))}
             </div>
+          ) : znsRefreshReview.mixnetUnavailable ? (
+            <p className={styles.deleteText}>Nym mixnet is unavailable. Could not check saved ZNS contacts.</p>
+          ) : znsRefreshReview.failed > 0 ? (
+            <p className={styles.deleteText}>Could not verify all saved ZNS contacts via Nym.</p>
           ) : (
             <p className={styles.deleteText}>No saved ZNS contact addresses changed.</p>
           )}

@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { ContextApp } from "../../../context/ContextAppState";
 import { detectSpoofRisk } from "../../../utils/zns";
-import { resolvePrivateName, routeLabel } from "../../../utils/znsReverse";
+import { PrivateNameError, resolvePrivateName, routeLabel } from "../../../utils/znsReverse";
 import { CircleCheckIcon, CircleXIcon } from "lucide-react";
 import { native } from "../../../electronBridge";
 import { useI18n } from "../../../i18n/i18n";
@@ -67,10 +67,16 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
       if (request === generation.current) setMine(answer.is_wallet_address === true);
     } catch (err) {
       if (request === generation.current) {
-        const message = String(err instanceof Error ? err.message : err);
-        setError(
-          isName && !message.startsWith("Could not verify:") ? "Could not verify this name via Nym" : message,
-        );
+        if (err instanceof PrivateNameError && err.reason === "mixnet-unavailable") {
+          setError("Nym mixnet is unavailable. Turn on Nym to verify this name.");
+        } else if (err instanceof PrivateNameError && err.reason === "not-found") {
+          setError("No Zcash name registration found on this network.");
+        } else {
+          const message = String(err instanceof Error ? err.message : err);
+          setError(
+            isName && !message.startsWith("Could not verify:") ? "Could not verify this name via Nym" : message,
+          );
+        }
       }
     } finally {
       if (request === generation.current) setBusy(false);

@@ -114,7 +114,14 @@ const MixnetScreen = ({ closeModal }: { closeModal: () => void }) => {
               Turn on
             </Button>
           ) : (
-            <Button variant={stranded ? "dangerText" : "secondary"} onClick={() => run(RPC.stopMixnet)} disabled={busy}>
+            <Button
+              variant={stranded ? "dangerText" : "secondary"}
+              onClick={() => {
+                doctor.forgetDirect();
+                void run(RPC.stopMixnet);
+              }}
+              disabled={busy}
+            >
               Turn off for this session
             </Button>
           )}

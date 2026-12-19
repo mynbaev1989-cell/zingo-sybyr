@@ -25,8 +25,8 @@ export type NameLookup =
   | { kind: "none" }
   | { kind: "loading"; name: string }
   | { kind: "found"; name: string; address: string; route?: ZnsRoute; rttMs?: number }
-  | { kind: "missing"; name: string }
-  | { kind: "failed"; name: string };
+  | { kind: "missing"; name: string; reason?: "unsupported-chain" }
+  | { kind: "failed"; name: string; reason?: "mixnet-unavailable" | "network" };
 
 type NameResultProps = {
   lookup: Exclude<NameLookup, { kind: "none" }>;
@@ -42,9 +42,13 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
     lookup.kind === "loading"
       ? "Looking it up…"
       : lookup.kind === "missing"
-        ? "No one has this name yet. Check the spelling."
+        ? lookup.reason === "unsupported-chain"
+          ? "Zcash names are supported on Mainnet and Testnet only."
+          : "No one has this name yet. Check the spelling."
         : lookup.kind === "failed"
-          ? "Could not look the name up right now."
+          ? lookup.reason === "mixnet-unavailable"
+            ? "Nym mixnet is unavailable. Turn on Nym to look up names."
+            : "Could not look the name up right now."
           : `${contact ? `Your contact ${contact}` : "Not in your contacts"} · ${Utils.trimToSmall(lookup.address, 6)}${
             lookup.route === "nym"
               ? ` · via Nym${Number.isFinite(lookup.rttMs) ? ` · ${(lookup.rttMs! / 1000).toFixed(1)}s` : ""}`
@@ -114,9 +118,13 @@ export function useNameLookup(nameQuery: string, chain: ServerChainNameEnum | ""
         setLookup(
           result.ok
             ? { kind: "found", name: nameQuery, address: result.address, route: result.route, rttMs: result.rttMs }
-            : result.reason === "network" || result.reason === "mixnet-unavailable"
-              ? { kind: "failed", name: nameQuery }
-              : { kind: "missing", name: nameQuery },
+            : result.reason === "mixnet-unavailable"
+              ? { kind: "failed", name: nameQuery, reason: "mixnet-unavailable" }
+              : result.reason === "network"
+                ? { kind: "failed", name: nameQuery, reason: "network" }
+                : result.reason === "unsupported-chain"
+                  ? { kind: "missing", name: nameQuery, reason: "unsupported-chain" }
+                  : { kind: "missing", name: nameQuery },
         );
       } catch {
         if (!cancelled) setLookup({ kind: "failed", name: nameQuery });

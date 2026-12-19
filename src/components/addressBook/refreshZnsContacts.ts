@@ -13,6 +13,7 @@ export type ZnsContactRefreshResult = {
   unchanged: number;
   notFound: number;
   failed: number;
+  mixnetUnavailable?: boolean;
 };
 
 type RefreshOptions = {
@@ -59,8 +60,11 @@ export async function refreshZnsContacts(
   let unchanged = 0;
   let notFound = 0;
   let failed = 0;
+  let mixnetUnavailable = false;
+  const order = shuffled(eligible, random);
 
-  for (const entry of shuffled(eligible, random)) {
+  for (let i = 0; i < order.length; i++) {
+    const entry = order[i];
     if (cancelled()) break;
     // Uniform integer jitter, inclusive: 150–450 ms.
     await wait(150 + Math.floor(random() * 301));
@@ -68,8 +72,15 @@ export async function refreshZnsContacts(
     try {
       const result = await resolve(entry.znsAlias!, chain, { fresh: true });
       if (!result.ok) {
-        if (result.reason === "not-found") notFound++;
-        else failed++;
+        if (result.reason === "not-found") {
+          notFound++;
+        } else if (result.reason === "mixnet-unavailable") {
+          mixnetUnavailable = true;
+          failed += order.length - i;
+          break;
+        } else {
+          failed++;
+        }
       } else if (result.route === "clearnet" || !matchesChain(result.address, chain)) {
         failed++;
       } else if (result.address === entry.address) {
@@ -81,5 +92,7 @@ export async function refreshZnsContacts(
       failed++;
     }
   }
-  return { updates, unchanged, notFound, failed };
+  return mixnetUnavailable
+    ? { updates, unchanged, notFound, failed, mixnetUnavailable: true }
+    : { updates, unchanged, notFound, failed };
 }

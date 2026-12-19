@@ -17,23 +17,42 @@ export function parseSybyrReplyTo(memo: string): string | null {
   return /^sybyr:([a-z0-9]{1,63})(?:\r?\n|$)/.exec(memo)?.[1] ?? null;
 }
 
+export function stripSybyrReplyTo(memo: string): string {
+  return parseSybyrReplyTo(memo) ? memo.replace(/^sybyr:[a-z0-9]{1,63}(?:\r?\n|$)/, "") : memo;
+}
+
 type Resolution =
   | { ok: true; address: string; route: Route; rttMs: number; proofVerified?: boolean }
   | { ok: false; reason: string };
 
+export class PrivateNameError extends Error {
+  reason: string;
+  constructor(message: string, reason: string) {
+    super(message);
+    this.name = "PrivateNameError";
+    this.reason = reason;
+  }
+}
+
 export async function resolvePrivateName(name: string, chain: string) {
-  if (!validZnsName(name) || (chain !== "main" && chain !== "test")) throw new Error("Invalid Zcash name or network");
+  if (!validZnsName(name) || (chain !== "main" && chain !== "test")) {
+    throw new PrivateNameError("Invalid Zcash name or network", "invalid-name");
+  }
   // В старом клиенте zns:resolve работает напрямую. Проверяем поддержку нового IPC без передачи имени.
   const config = await ipcRenderer.invoke("zns:getResolverConfig", chain);
-  if (config?.chain !== chain) throw new Error("Private resolver unavailable");
+  if (config?.chain !== chain) throw new PrivateNameError("Private resolver unavailable", "mixnet-unavailable");
   const result: Resolution = await ipcRenderer.invoke("zns:resolve", name, chain, { fresh: true });
-  if (
-    !result.ok ||
-    !matchesChain(result.address, chain) ||
-    result.proofVerified === false ||
-    (result.route !== "nym" && result.route !== "cache")
-  ) {
-    throw new Error("Could not verify this Zcash name");
+  if (!result.ok) {
+    const msg =
+      result.reason === "mixnet-unavailable"
+        ? "Nym mixnet is unavailable. Turn on Nym to verify this Zcash name."
+        : result.reason === "not-found"
+          ? "No Zcash name registration found."
+          : "Could not verify this Zcash name";
+    throw new PrivateNameError(msg, result.reason);
+  }
+  if (!matchesChain(result.address, chain) || result.proofVerified === false || (result.route !== "nym" && result.route !== "cache")) {
+    throw new PrivateNameError("Could not verify this Zcash name", "network");
   }
   return result;
 }

@@ -3,7 +3,14 @@ import ReactModal from "react-modal";
 import { fireEvent, render, screen, within } from "../../test-utils";
 import { ipcRenderer, native } from "../../electronBridge";
 import routes from "../../constants/routes.json";
-import { AppState, SendPageStateClass, UnifiedAddressClass, ValueTransferClass, WalletType } from "../appstate";
+import {
+  AppState,
+  SendPageStateClass,
+  TotalBalanceClass,
+  UnifiedAddressClass,
+  ValueTransferClass,
+  WalletType,
+} from "../appstate";
 import WalletSwitcher from "./WalletSwitcher";
 
 jest.mock("../../electronBridge");
@@ -43,12 +50,14 @@ const openMenu = () => fireEvent.click(screen.getByRole("button", { expanded: fa
 
 function setup(overrides: Partial<AppState> = {}) {
   const valueTransfers: ValueTransferClass[] = [];
+  const totalBalance = Object.assign(new TotalBalanceClass(), { totalSpendableBalance: 1 });
   const view = render(<WalletSwitcher navigateToLoadingScreenChangingWallet={jest.fn()} renameWallet={rename} />, {
     contextOverrides: {
       currentWallet: wallet,
       wallets: [wallet],
       setSendTo,
       zecPrice: 600,
+      totalBalance,
       valueTransfers,
       addressesUnified: ["utest1swap", "u1mainnet", mine].map(
         (a, i) => new UnifiedAddressClass(0, i, a, true, false, false),
@@ -139,6 +148,14 @@ it("does not append a treasury payment to a draft", () => {
   draft.toaddrs[0].to = "utest1another";
   openClaim({ sendPageState: draft });
   expect(button("Check via Nym")).toBeDisabled();
+  expect(setSendTo).not.toHaveBeenCalled();
+});
+
+it("warns and disables Review in Send when spendable balance cannot cover the claim and fee", async () => {
+  openClaim({ totalBalance: Object.assign(new TotalBalanceClass(), { totalSpendableBalance: 0 }) });
+  check();
+  expect(await screen.findByText(/Insufficient spendable balance/i)).toBeInTheDocument();
+  expect(button("Review in Send")).toBeDisabled();
   expect(setSendTo).not.toHaveBeenCalled();
 });
 

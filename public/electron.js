@@ -326,13 +326,13 @@ class MenuBuilder {
           label: L("check-updates"),
           visible: process.mas !== true,
           click() {
-            shell.openExternal("https://github.com/zingolabs/zingo-pc/releases");
+            openSafeExternalHttps("https://github.com/zingolabs/zingo-pc/releases");
           },
         },
         {
           label: L("report-bug"),
           click() {
-            shell.openExternal("https://github.com/zingolabs/zingo-pc/issues");
+            openSafeExternalHttps("https://github.com/zingolabs/zingo-pc/issues");
           },
         },
       ],
@@ -863,13 +863,26 @@ async function setRequireAuth(value) {
   _requireAuthCache = value;
 }
 
+// Only open well-formed https:// URLs without control characters, and catch OS
+// rejections so SES unhandledRejectionTrapping cannot crash the main process.
+function openSafeExternalHttps(raw) {
+  if (typeof raw !== "string" || raw.length > 2048 || /[\x00-\x1f\x7f]/.test(raw)) return Promise.resolve(false);
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return Promise.resolve(false);
+  }
+  if (parsed.protocol !== "https:") return Promise.resolve(false);
+  return shell.openExternal(parsed.href).then(
+    () => true,
+    () => false,
+  );
+}
+
 // shell.openExternal and clipboard.writeText are not available in sandboxed preload —
 // route them through IPC so the main process performs the action.
-ipcMain.handle("shell:openExternal", (_e, url) => {
-  if (typeof url === "string" && url.startsWith("https://")) {
-    return shell.openExternal(url);
-  }
-});
+ipcMain.handle("shell:openExternal", (_e, url) => openSafeExternalHttps(url));
 
 // A swap deposit's payment link, handed to whichever wallet the OS has for
 // its scheme. Only the shapes the deposit QR builds get through (see
@@ -2495,7 +2508,7 @@ function createWindow() {
   // Block new windows — open https:// URLs in the system browser instead.
   // Prevents a compromised renderer from spawning a window that inherits the preload.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://")) shell.openExternal(url);
+    void openSafeExternalHttps(url);
     return { action: "deny" };
   });
 

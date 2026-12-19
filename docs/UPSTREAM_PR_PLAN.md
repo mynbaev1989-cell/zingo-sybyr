@@ -19,7 +19,7 @@ Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingo
   * Add `mixnet_post`, `mixnet_fetch_bytes`, and `set_zns_custom_host` in `native/src/lib.rs` with Rust-enforced HTTPS:443 allowlist (rejecting IP literals, hex-IPv4, trailing dots, and local TLDs) and lock-free `over_mixnet` execution.
   * Replace clearnet `zns:resolve` in `public/electron.js` with `public/znsIdentity.js` (`7` typed IPC channels, fail closed when Nym is off, bounded RAM cache, automatic failover between `main.zcashnames.com` and `light.zcash.me/zns-mainnet`, strict `defaultVerifyProof` validation).
   * Keep `public/preload.js` free of raw Nym methods (`Attack A1`).
-* **Verification:** `cargo test --manifest-path native/Cargo.toml zns_guard_tests`, `node public/znsIdentity.test.js` (`41/41`), `node scripts/sybyr-e2e.js --live`.
+* **Verification:** `cargo test --manifest-path native/Cargo.toml zns_guard_tests`, `node public/znsIdentity.test.js` (`44/44`), `node scripts/sybyr-e2e.js --live`.
 
 ## PR 3: `zingolabs/zingo-pc` — Zcash.me verification over Nym, Spoof Shield, and 1-tap refresh
 
@@ -45,4 +45,4 @@ Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingo
 * **Findings:** `F-04`, `F-08`
 * **Recommended upstream fixes:**
   1. Apply the full patch in [`docs/ZCASHNAME_SDK_ADVISORY.md`](ZCASHNAME_SDK_ADVISORY.md) (`ZNS-01`–`ZNS-07`): bind `verifyProof()` to the queried name, reject out-of-bounds `proof.index` (`index >> path.length !== 0`), enforce strict 64-char hex on `root`/`path`, decode UAs with `bech32m.decode(address, 1023)`, and catch invalid base64 in `verifyEd25519`.
-  2. Include Merkle `proof` objects in live `main.zcashnames.com` and `light.zcash.me` responses when `with_proof: true` is requested so wallets can verify registrations trustlessly offline.
+  2. Include Merkle `proof` objects in live `main.zcashnames.com` and `light.zcash.me` responses when `with_proof: true` is requested so wallets that cross-check `proof.root` across independent indexers (or an on-chain root commitment) can verify registrations without trusting a single indexer.

@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import routes from "../../../constants/routes.json";
 import { ZcashURITarget } from "../../../utils/uris";
-import { parseSybyrReplyTo, resolvePrivateName } from "../../../utils/znsReverse";
+import { PrivateNameError, parseSybyrReplyTo, resolvePrivateName, stripSybyrReplyTo } from "../../../utils/znsReverse";
 import Button from "../../ui/Button";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import styles from "../Messages.module.css";
@@ -44,7 +44,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
   const failed: boolean = transferState(vt) === "failed";
   const { memo, replyTo } = splitReplyTo(vt.memos);
   const handle = incoming ? parseSybyrReplyTo(memo) : null;
-  const displayMemo = handle ? memo.replace(/^sybyr:[a-z0-9]{1,63}(?:\r?\n|$)/, "") : memo;
+  const displayMemo = handle ? stripSybyrReplyTo(memo) : memo;
   const canVerifyReply =
     !readOnly && !!currentWallet && (currentWallet.chain_name === "main" || currentWallet.chain_name === "test");
   useEffect(() => {
@@ -64,10 +64,20 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
     try {
       const result = await resolvePrivateName(handle, currentWallet.chain_name);
       if (request !== generation.current) return;
-      setSendTo(new ZcashURITarget(result.address));
+      const target = new ZcashURITarget(result.address);
+      target.znsAlias = `${handle}.zcash`;
+      setSendTo(target);
       navigate(routes.SEND);
-    } catch {
-      if (request === generation.current) setError("Could not verify the reply address via Nym");
+    } catch (err) {
+      if (request === generation.current) {
+        setError(
+          err instanceof PrivateNameError && err.reason === "mixnet-unavailable"
+            ? "Nym mixnet is unavailable. Turn on Nym to verify this reply address."
+            : err instanceof PrivateNameError && err.reason === "not-found"
+              ? `${handle}.zcash is not registered on this network.`
+              : "Could not verify the reply address via Nym",
+        );
+      }
     } finally {
       if (request === generation.current) setBusy(false);
     }
@@ -82,81 +92,65 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
   const pastFiat: boolean = info.currencyName === "ZEC" && fiat.currency === "USD";
 
   return (
-    <article
-      role="button"
-      tabIndex={0}
-      className={`${styles.card} ${failed ? styles.failed : ""} ${fresh ? styles.fresh : ""}`}
-      title={t("messages.open-hint")}
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpen();
-        }
-      }}
-    >
-      <div className={styles.top}>
-        <span className={`${styles.who} ${incoming ? styles.incoming : ""}`}>
-          <Icon icon={incoming ? ArrowDownIcon : ArrowUpIcon} size="sm" />
-          {who}
-        </span>
-        <span className={styles.when}>{vt.time ? formatWhen(vt.time, language, t) : ""}</span>
-        {failed && <StatusPill tone="danger">{t("messages.failed")}</StatusPill>}
-        <span className={styles.amount}>
-          <span className={`${styles.zec} ${incoming ? styles.incoming : ""}`}>
-            {hide(`${amountSign(vt)}${Utils.maxPrecisionTrimmed(vt.amount)} ${info.currencyName}`)}
+    <article className={`${styles.card} ${failed ? styles.failed : ""} ${fresh ? styles.fresh : ""}`}>
+      <button type="button" className={styles.openCard} title={t("messages.open-hint")} onClick={onOpen}>
+        <div className={styles.top}>
+          <span className={`${styles.who} ${incoming ? styles.incoming : ""}`}>
+            <Icon icon={incoming ? ArrowDownIcon : ArrowUpIcon} size="sm" />
+            {who}
           </span>
-          {pastFiat && (
-            <span className={styles.fiat} title={t("history.usd-at-time")}>
-              {hide(Utils.getZecToUsdString(vt.zec_price || 0, vt.amount))}
+          <span className={styles.when}>{vt.time ? formatWhen(vt.time, language, t) : ""}</span>
+          {failed && <StatusPill tone="danger">{t("messages.failed")}</StatusPill>}
+          <span className={styles.amount}>
+            <span className={`${styles.zec} ${incoming ? styles.incoming : ""}`}>
+              {hide(`${amountSign(vt)}${Utils.maxPrecisionTrimmed(vt.amount)} ${info.currencyName}`)}
             </span>
-          )}
-        </span>
-      </div>
-
-      {names && (
-        <div
-          className={styles.reply}
-          style={{
-            color: names.includes("clearnet")
-              ? "var(--fg-warning)"
-              : names.includes("via Nym")
-                ? "var(--fg-nym)"
-                : "var(--fg-muted)",
-          }}
-        >
-          {names}
-        </div>
-      )}
-      {handle && (
-        <div className={styles.reply} style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-          <div style={{ color: "var(--fg-warning)" }}>Reply-To: {handle}.zcash · Unverified sender-supplied name</div>
-          <div>Lookup checks the destination only. Anyone can include this name.</div>
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-8)", marginTop: "var(--space-4)" }}>
-            {canVerifyReply && (
-              <Button
-                variant="secondary"
-                size="small"
-                busy={busy}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  reply();
-                }}
-              >
-                Verify / Reply
-              </Button>
-            )}
-            {error && (
-              <span role="alert" style={{ color: "var(--fg-danger)" }}>
-                {error}
+            {pastFiat && (
+              <span className={styles.fiat} title={t("history.usd-at-time")}>
+                {hide(Utils.getZecToUsdString(vt.zec_price || 0, vt.amount))}
               </span>
             )}
+          </span>
+        </div>
+
+        {names && (
+          <div
+            className={styles.reply}
+            style={{
+              color: names.includes("clearnet")
+                ? "var(--fg-warning)"
+                : names.includes("via Nym")
+                  ? "var(--fg-nym)"
+                  : "var(--fg-muted)",
+            }}
+          >
+            {names}
           </div>
+        )}
+        {handle && (
+          <div className={styles.reply} style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+            <div style={{ color: "var(--fg-warning)" }}>Reply-To: {handle}.zcash · Unverified sender-supplied name</div>
+            <div>Lookup checks the destination only. Anyone can include this name.</div>
+          </div>
+        )}
+        <div className={styles.body}>{displayMemo}</div>
+        {!!replyTo && <div className={styles.reply}>{t("history.reply-to", { name: shorten(replyTo) })}</div>}
+      </button>
+
+      {handle && (
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-8)", marginTop: "var(--space-4)" }}>
+          {canVerifyReply && (
+            <Button variant="secondary" size="small" busy={busy} onClick={reply}>
+              Verify / Reply
+            </Button>
+          )}
+          {error && (
+            <span role="alert" style={{ color: "var(--fg-danger)" }}>
+              {error}
+            </span>
+          )}
         </div>
       )}
-      <div className={styles.body}>{displayMemo}</div>
-      {!!replyTo && <div className={styles.reply}>{t("history.reply-to", { name: shorten(replyTo) })}</div>}
 
       <div className={styles.foot}>
         {/* Its own press: copying the address does not open the transfer. */}

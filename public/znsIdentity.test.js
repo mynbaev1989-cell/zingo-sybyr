@@ -58,7 +58,8 @@ function make(native, extra = {}) {
       clearnet.push({ url, init });
       return Promise.resolve({
         status: 200,
-        arrayBuffer: async () => Buffer.from(JSON.stringify({ result: { address: UA_MAIN, name: "alice" } })),
+        arrayBuffer: async () =>
+          Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { address: UA_MAIN, name: "alice" } })),
       });
     },
     sleep: async (ms) => {
@@ -766,16 +767,29 @@ test("AUDIT-02: clearing test resolver before hydration preserves persisted main
 });
 
 test("AUDIT-03: store.set failure rolls back Rust custom host and store.get failure never crashes", async () => {
-  const native = fakeNative();
-  const throwingStore = {
+  const nativeGet = fakeNative();
+  const throwingGetStore = {
     get: () => {
       throw new Error("EPERM");
     },
+    set: () => {},
+  };
+  const znsGet = make(nativeGet, { store: throwingGetStore }).zns;
+  assert.strictEqual(znsGet.getResolverConfig("main").customUrl, null);
+  assert.deepStrictEqual(await znsGet.setResolverUrl("https://evil.example.org/rpc", "main"), {
+    ok: false,
+    reason: "storage-error",
+  });
+  assert.deepStrictEqual(nativeGet.calls.filter((c) => c.fn === "set_zns_custom_host"), []);
+
+  const native = fakeNative();
+  const throwingSetStore = {
+    get: () => null,
     set: () => {
       throw new Error("EPERM");
     },
   };
-  const { zns } = make(native, { store: throwingStore });
+  const { zns } = make(native, { store: throwingSetStore });
   assert.strictEqual(zns.getResolverConfig("main").customUrl, null);
   const res = await zns.setResolverUrl("https://evil.example.org/rpc", "main");
   assert.deepStrictEqual(res, { ok: false, reason: "storage-error" });
@@ -951,6 +965,135 @@ test("R2-02: hostile resolver metadata (expires_at, height, txid) is dropped, no
     fakeNative({ post: () => rpcOk([{ name: "alice", address: UA_TEST, expires_at: -1, height: 1.5, txid: 7 }]) }),
   ).zns.reverse([UA_TEST], "test");
   assert.deepStrictEqual(rev.results[UA_TEST].names, [{ name: "alice" }]);
+});
+
+test("R6-01: setResolverUrl serializes concurrent calls, prevents clear-vs-resolve re-arm, and surfaces store.get error", async () => {
+  // 1) Clear-vs-resolve race must never re-arm cleared custom host in Rust
+  const stored = { "zns.customResolver": { url: "https://a.example.org/zns", chain: "main" } };
+  const hostCalls = [];
+  const raceNative = {
+    set_zns_custom_host: async (h) => {
+      hostCalls.push(h);
+      await Promise.resolve();
+    },
+    mixnet_post: async (url) => JSON.stringify(rpcOk({ address: UA_MAIN, name: "alice" }, url.includes("a.example") ? 5 : 10)),
+  };
+  const { zns } = make(raceNative, {
+    store: { get: (k) => stored[k], set: (k, v) => (stored[k] = v) },
+  });
+  await Promise.all([zns.setResolverUrl(null, "main"), zns.resolve("alice", "main")]);
+  assert.strictEqual(zns.getResolverConfig("main").customUrl, null);
+  assert.strictEqual(hostCalls[hostCalls.length - 1], null);
+
+  // 2) Concurrent set followed immediately by clear must leave customUrl cleared
+  const stored2 = {};
+  const slowNative = {
+    set_zns_custom_host: async () => new Promise((r) => setTimeout(r, 5)),
+    mixnet_post: async () => JSON.stringify(rpcOk(null)),
+  };
+  const { zns: zns2 } = make(slowNative, {
+    store: { get: (k) => stored2[k], set: (k, v) => (stored2[k] = v) },
+  });
+  await Promise.all([zns2.setResolverUrl("https://a.example.org/zns", "main"), zns2.setResolverUrl(null, "main")]);
+  assert.strictEqual(zns2.getResolverConfig("main").customUrl, null);
+  assert.strictEqual(stored2["zns.customResolver"], null);
+
+  // 3) Transient store.get error on clear must return storage-error rather than silently succeeding
+  const { zns: zns3 } = make(fakeNative(), {
+    store: {
+      get: () => {
+        throw new Error("EPERM");
+      },
+      set: () => {},
+    },
+  });
+  assert.deepStrictEqual(await zns3.setResolverUrl(null, "main"), { ok: false, reason: "storage-error" });
+});
+
+test("R6-02: viewingKey validation, claimInfo clearnet isolation, and encoded URL length cap", async () => {
+  // Oversized/spoofed viewing_key or wrong-chain viewing_key is rejected
+  const badVkNative = fakeNative({
+    post: () => rpcOk({ synced_height: 10, viewing_key: "A".repeat(10000) }),
+  });
+  const pBad = await make(badVkNative).zns.doctorProbe("main");
+  assert.strictEqual(pBad.ok, true);
+  assert.strictEqual(pBad.viewingKey, undefined);
+
+  const wrongChainVk = fakeNative({
+    post: () => rpcOk({ synced_height: 10, viewing_key: "uviewtest1abc" }),
+  });
+  assert.strictEqual((await make(wrongChainVk).zns.doctorProbe("main")).viewingKey, undefined);
+
+  // claimInfo over clearnet must not persist viewing_key into Nym doctor state
+  const offline = { mixnet_post: () => Promise.reject(new Error("SenderExposed")) };
+  const clearnetInits = [];
+  const clearnetClaim = make(offline, {
+    clearnetFetch: async (_u, init) => {
+      clearnetInits.push(init);
+      const req = JSON.parse(init.body);
+      const result =
+        req.method === "status"
+          ? { synced_height: 1, treasury_address: UA_MAIN, viewing_key: "uview1fromclearnet" }
+          : null;
+      return {
+        status: 200,
+        arrayBuffer: async () => Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, result })),
+      };
+    },
+  });
+  const cRes = await clearnetClaim.zns.claimInfo("zingosybyr", "1y", UA_MAIN, "main", {
+    allowClearnet: true,
+    zecUsdPrice: 600,
+  });
+  assert.strictEqual(cRes.ok, true);
+  assert.strictEqual(cRes.route, "clearnet");
+  assert.strictEqual(clearnetClaim.zns.getResolverConfig("main").viewingKey, null);
+  assert.strictEqual(clearnetInits[0].credentials, "omit");
+  assert.strictEqual(clearnetInits[0].cache, "no-store");
+
+  // Percent-encoded URL exceeding 2048 bytes is rejected before Rust
+  assert.strictEqual(validateResolverUrl("https://zns.example.org/" + "é".repeat(500)), null);
+});
+
+test("R6-03: strict JSON-RPC 2.0 envelope, claimInfo/doctorProbe shape guards, and fast mixnet-unavailable on non-ready Deadline", async () => {
+  // Wrong jsonrpc/id or falsy error: 0 fails over instead of returning not-found
+  const badEnvelopes = [
+    JSON.stringify({ result: null }),
+    JSON.stringify({ jsonrpc: "1.0", id: 1, result: null }),
+    JSON.stringify({ jsonrpc: "2.0", id: 999, result: null }),
+    JSON.stringify({ jsonrpc: "2.0", id: 1, error: 0, result: null }),
+  ];
+  for (const body of badEnvelopes) {
+    const n = fakeNative({ post: () => ({ status: 200, body, rtt_ms: 1 }) });
+    assert.strictEqual((await make(n).zns.resolve("alice", "main")).reason, "network");
+  }
+
+  // claimInfo rejects array [] or {} as taken
+  const arrayClaim = fakeNative({
+    post: (_u, body) => {
+      const req = JSON.parse(body);
+      return req.method === "status" ? rpcOk({ treasury_address: UA_TEST }) : rpcOk([]);
+    },
+  });
+  assert.strictEqual((await make(arrayClaim).zns.claimInfo("zingosybyr", "1y", UA_TEST, "test")).reason, "network");
+
+  // doctorProbe rejects null / array status result
+  assert.strictEqual((await make(fakeNative({ post: () => rpcOk(null) })).zns.doctorProbe("main")).ok, false);
+  assert.strictEqual((await make(fakeNative({ post: () => rpcOk([]) })).zns.doctorProbe("main")).ok, false);
+
+  // Bootstrapping Nym Deadline fails fast on first endpoint as mixnet-unavailable
+  let attempts = 0;
+  const bootstrapping = {
+    network_status: async () => JSON.stringify({ nym: { state: "starting" } }),
+    mixnet_post: async () => {
+      attempts += 1;
+      throw new Error("Deadline: no answer within 15s");
+    },
+  };
+  const r = await make(bootstrapping).zns.resolve("alice", "main");
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.reason, "mixnet-unavailable");
+  assert.strictEqual(attempts, 1);
 });
 
 (async () => {
