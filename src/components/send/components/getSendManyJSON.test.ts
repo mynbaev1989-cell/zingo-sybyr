@@ -88,7 +88,8 @@ describe("transaction with short memo", () => {
     const [tx] = getSendManyJSON(makePageState(), "sybyr:alice");
     expect(tx.memo).toBe("sybyr:alice");
   });
-\n  it("handles memo at exactly 512 bytes without splitting", () => {
+
+  it("handles memo at exactly 512 bytes without splitting", () => {
     const memo = "a".repeat(512);
     const result = getSendManyJSON(makePageState({ memo }));
     expect(result).toHaveLength(1);
