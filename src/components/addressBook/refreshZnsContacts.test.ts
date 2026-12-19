@@ -1,4 +1,6 @@
 import { AddressBookEntryClass, ServerChainNameEnum } from "../appstate";
+
+jest.mock("../../electronBridge");
 import { refreshZnsContacts } from "./refreshZnsContacts";
 
 describe("refreshZnsContacts", () => {
