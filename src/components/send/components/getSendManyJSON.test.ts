@@ -75,6 +75,20 @@ describe("transaction with short memo", () => {
     expect(result[0].memo).toBe("Hi there");
   });
 
+
+  it("prepends a ZNS Reply-To tag on its own line before a memo", () => {
+    const [tx] = recipientsToSendManyJSON(
+      [{ to: "u1", amount: 1, memo: "hello", memoReplyTo: "" } as ToAddrClass],
+      "sybyr:alice",
+    );
+    expect(tx.memo).toBe("sybyr:alice\nhello");
+  });
+
+  it("uses only the tag when the recipient has no memo", () => {
+    const [tx] = getSendManyJSON(makePageState(), "sybyr:alice");
+    expect(tx.memo).toBe("sybyr:alice");
+  });
+
   it("handles memo at exactly 512 bytes without splitting", () => {
     const memo = "a".repeat(512);
     const result = getSendManyJSON(makePageState({ memo }));

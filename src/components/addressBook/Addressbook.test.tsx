@@ -10,7 +10,7 @@ import { SwapDirectionEnum } from "../../swap/enums/SwapDirectionEnum";
 jest.mock("../../electronBridge");
 
 // Provide a controllable ZNS resolver — `mock` prefix avoids jest hoist restriction.
-let mockResolveImpl: (alias: string, chain: string) => Promise<any> = async () => ({ ok: false, reason: "not-found" });
+let mockResolveImpl: jest.Mock = jest.fn(async () => ({ ok: false, reason: "not-found" }));
 // The swap helpers reach the native address parser once per chain, which is far
 // more than these tests are about — stubbed so a case can state which chains it
 // wants considered.
@@ -62,7 +62,7 @@ jest.mock("../../utils/uris", () => ({
 const { native } = require("../../electronBridge");
 
 beforeEach(() => {
-  mockResolveImpl = async () => ({ ok: false, reason: "not-found" });
+  mockResolveImpl = jest.fn(async () => ({ ok: false, reason: "not-found" }));
   mockPossibleChains = ["ZEC"];
   mockChainValid = true;
   (native.parse_address as jest.Mock).mockReset();
@@ -76,6 +76,58 @@ const baseProps = {
 
 describe("AddressBook", () => {
   beforeEach(() => jest.clearAllMocks());
+
+
+  it("does not query ZNS when Address Book opens with saved aliases", () => {
+    const entry = new AddressBookEntryClass(
+      "Alice (alice.zcash)",
+      "u1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      ServerChainNameEnum.mainChainName,
+      "ZEC",
+      "alice.zcash",
+    );
+    render(<AddressBook {...baseProps} />, {
+      contextOverrides: {
+        addressBook: [entry],
+        currentWallet: { chain_name: ServerChainNameEnum.mainChainName } as any,
+      },
+    });
+    expect(screen.getByRole("button", { name: /refresh zns contacts/i })).toBeInTheDocument();
+    expect(mockResolveImpl).not.toHaveBeenCalled();
+  });
+
+  it("reviews ZNS address changes before saving them", async () => {
+    const entry = new AddressBookEntryClass(
+      "Alice (alice.zcash)",
+      "u1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      ServerChainNameEnum.mainChainName,
+      "ZEC",
+      "alice.zcash",
+    );
+    mockResolveImpl.mockResolvedValue({ ok: true, address: "u1refreshedaddress0000000000" });
+    render(<AddressBook {...baseProps} />, {
+      contextOverrides: {
+        addressBook: [entry],
+        currentWallet: { chain_name: ServerChainNameEnum.mainChainName } as any,
+      },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /refresh zns contacts/i }));
+    expect(await screen.findByText(/Review ZNS contact updates/i)).toBeInTheDocument();
+    expect(screen.getByText(/Old: u1qqqqqq/)).toBeInTheDocument();
+    expect(screen.getByText(/New: u1refreshedaddress/)).toBeInTheDocument();
+    expect(baseProps.editAddressBookEntry).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Apply updates \(1\)/i }));
+    expect(baseProps.editAddressBookEntry).toHaveBeenCalledWith(
+      entry.label,
+      entry.label,
+      "u1refreshedaddress0000000000",
+      ServerChainNameEnum.mainChainName,
+      "ZEC",
+      "alice.zcash",
+    );
+  });
 
   it("renders the 'Address Book' heading", () => {
     render(<AddressBook {...baseProps} />);

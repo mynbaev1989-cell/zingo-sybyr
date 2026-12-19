@@ -1,11 +1,12 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
-import { BookUserIcon, QrCodeIcon, SearchXIcon } from "lucide-react";
+import { BookUserIcon, QrCodeIcon, RefreshCwIcon, SearchXIcon } from "lucide-react";
 import styles from "./Addressbook.module.css";
 import { AddressBookEntryClass, AddressKindEnum, ServerChainNameEnum, ZEC_SWAP_CHAIN } from "../appstate";
 import Utils from "../../utils/utils";
 import { ContextApp } from "../../context/ContextAppState";
 import { useI18n } from "../../i18n/i18n";
 import { isSameZnsAlias, isZnsAlias, resolveZnsAlias } from "../../utils/zns";
+import { refreshZnsContacts, type ZnsContactRefreshResult } from "./refreshZnsContacts";
 import {
   canonicalChainAddress,
   chainFromPaymentUri,
@@ -107,6 +108,8 @@ const AddressBook: React.FC<AddressBookProps> = ({
   const [showAllNetworks, setShowAllNetworks] = useState<boolean>(false);
   const [qrFor, setQrFor] = useState<AddressBookEntryClass | null>(null);
   const [deleting, setDeleting] = useState<AddressBookEntryClass | null>(null);
+  const [refreshingZns, setRefreshingZns] = useState<boolean>(false);
+  const [znsRefreshReview, setZnsRefreshReview] = useState<ZnsContactRefreshResult | null>(null);
 
   const currentChain: ServerChainNameEnum = currentWallet
     ? currentWallet.chain_name
@@ -399,6 +402,25 @@ const AddressBook: React.FC<AddressBookProps> = ({
             : null;
   const formHasContent = currentLabel !== "" || currentAddress !== "";
 
+  const refreshableZnsContacts = addressBook.filter(
+    (entry) =>
+      !entry.own &&
+      (entry.swapChain ?? ZEC_SWAP_CHAIN) === ZEC_SWAP_CHAIN &&
+      entry.chain === currentChain &&
+      !!entry.znsAlias &&
+      isZnsAlias(entry.znsAlias),
+  );
+
+  const refreshContacts = async () => {
+    setRefreshingZns(true);
+    try {
+      const result = await refreshZnsContacts(refreshableZnsContacts, currentChain);
+      setZnsRefreshReview(result);
+    } finally {
+      setRefreshingZns(false);
+    }
+  };
+
   const deleteChain = (entry: AddressBookEntryClass): string => {
     const chain = entry.swapChain ?? ZEC_SWAP_CHAIN;
     return chainDisplayName(chain) || chain;
@@ -434,6 +456,16 @@ const AddressBook: React.FC<AddressBookProps> = ({
               />
             </label>
           </div>
+
+          <Button
+            variant="quiet"
+            size="small"
+            disabled={refreshingZns || refreshableZnsContacts.length === 0}
+            onClick={() => void refreshContacts()}
+          >
+            <RefreshCwIcon size={15} aria-hidden="true" />
+            {refreshingZns ? "Refreshing ZNS contacts…" : "Refresh ZNS contacts"}
+          </Button>
 
           <Card className={styles.listCard}>
             {contactsShown.length > 0 ? (
@@ -505,6 +537,57 @@ const AddressBook: React.FC<AddressBookProps> = ({
           </Button>
         </Card>
       </div>
+
+      {znsRefreshReview && (
+        <Modal
+          isOpen
+          onClose={() => setZnsRefreshReview(null)}
+          title="Review ZNS contact updates"
+          footer={
+            <>
+              <Button variant="quiet" onClick={() => setZnsRefreshReview(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                disabled={znsRefreshReview.updates.length === 0}
+                onClick={() => {
+                  znsRefreshReview.updates.forEach(({ entry, address }) =>
+                    editAddressBookEntry(
+                      entry.label,
+                      entry.label,
+                      address,
+                      entry.chain ?? currentChain,
+                      entry.swapChain ?? ZEC_SWAP_CHAIN,
+                      entry.znsAlias,
+                    ),
+                  );
+                  setZnsRefreshReview(null);
+                }}
+              >
+                Apply updates ({znsRefreshReview.updates.length})
+              </Button>
+            </>
+          }
+        >
+          {znsRefreshReview.updates.length > 0 ? (
+            <div className={styles.refreshDiff}>
+              {znsRefreshReview.updates.map(({ entry, previousAddress, address }) => (
+                <div className={styles.refreshDiffRow} key={entry.label}>
+                  <strong>{entry.label} · {entry.znsAlias}</strong>
+                  <span>Old: {previousAddress}</span>
+                  <span>New: {address}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className={styles.deleteText}>No saved ZNS contact addresses changed.</p>
+          )}
+          <p className={styles.deleteText}>
+            Unchanged: {znsRefreshReview.unchanged} · Not found: {znsRefreshReview.notFound} · Failed: {znsRefreshReview.failed}
+          </p>
+        </Modal>
+      )}
 
       {scanOpen && (
         <ScanQrModal

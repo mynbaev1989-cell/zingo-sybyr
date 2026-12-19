@@ -1,0 +1,142 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+  padding: var(--space-12);
+  border: 1px solid var(--bottom-sheet-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.cardHeader,
+.identity,
+.addressLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.identity {
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.identityText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.identityText strong,
+.handle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.handle,
+.muted {
+  color: var(--fg-muted);
+}
+
+.avatar,
+.avatarFallback {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+}
+
+.avatar {
+  object-fit: cover;
+}
+
+.avatarFallback {
+  background: var(--bg-accent-subtle);
+  color: var(--fg-accent);
+  font-weight: var(--weight-bold);
+}
+
+.verified,
+.neutral,
+.warning,
+.danger {
+  flex-shrink: 0;
+  padding: 2px var(--space-8);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+}
+
+.verified {
+  background: var(--bg-accent-subtle);
+  color: var(--fg-accent);
+}
+
+.neutral {
+  background: var(--bg-muted-subtle);
+  color: var(--fg-muted);
+}
+
+.warning {
+  background: var(--bg-warning-subtle);
+  color: var(--fg-warning);
+}
+
+.danger {
+  background: var(--bg-danger-subtle);
+  color: var(--fg-danger);
+}
+
+.dangerText {
+  color: var(--fg-danger);
+  font-weight: var(--weight-bold);
+}
+
+.warningText {
+  color: var(--fg-warning);
+  font-weight: var(--weight-semibold);
+}
+
+.bio {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.addressLine {
+  color: var(--fg-muted);
+}
+
+.addressLine code {
+  color: var(--fg-default);
+  font-family: var(--font-mono);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  color: var(--fg-muted);
+}
+
+.route {
+  color: var(--fg-nym);
+}
+
+.retry {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--fg-accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}

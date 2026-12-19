@@ -304,3 +304,70 @@
 .copyInline:hover {
   background: var(--bg-muted-subtle);
 }
+
+.znsMismatchWarning {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  align-self: stretch;
+  margin-top: var(--space-12);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-danger);
+  border-radius: var(--radius-md);
+  background: var(--bg-danger-subtle);
+  color: var(--fg-danger);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.znsMismatchRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  font-family: var(--font-mono);
+  font-weight: var(--weight-regular);
+}
+
+.znsMismatchCheckbox {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+  color: var(--fg-default);
+  font-weight: var(--weight-regular);
+}
+
+.znsMismatchCheckbox input {
+  margin-top: 2px;
+  accent-color: var(--fg-danger);
+}
+
+.znsCloneWarning {
+  align-self: stretch;
+  margin-top: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-warning);
+  border-radius: var(--radius-md);
+  background: var(--bg-warning);
+  color: var(--fg-warning);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.replyToOption {
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+}
+
+.replyToOption label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  cursor: pointer;
+}
+
+.replyToHelp {
+  margin: 4px 0 0 24px;
+  color: var(--fg-muted);
+}

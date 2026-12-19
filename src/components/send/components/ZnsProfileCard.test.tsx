@@ -1,0 +1,77 @@
+import React from "react";
+import { screen } from "@testing-library/react";
+import { render } from "../../../test-utils";
+import ZnsProfileCard from "./ZnsProfileCard";
+import * as zns from "../../../utils/zns";
+import { ServerChainNameEnum } from "../../appstate";
+
+jest.mock("../../../electronBridge");
+
+const baseProfile: zns.ZcashMeProfile = {
+  username: "alice",
+  displayName: "Alice",
+  address: "u1alice",
+  addressVerified: true,
+  znsActive: true,
+  isSuffixedClone: false,
+  lastVerifiedAt: null,
+  bio: "Hello",
+  location: null,
+  avatarDataUri: null,
+  links: [],
+};
+
+describe("ZnsProfileCard", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("shows the verified profile and keeps the ZNS recipient visible", async () => {
+    const avatarDataUri = "data:image/png;base64,iVBORw0KGgo=";
+    jest.spyOn(zns, "lookupZcashMeProfile").mockResolvedValue({
+      ok: true,
+      profile: { ...baseProfile, avatarDataUri },
+      addressMismatch: false,
+      verdict: "verified-match",
+      route: "nym",
+      rttMs: 12,
+    });
+    const { container } = render(
+      <ZnsProfileCard name="alice.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />,
+    );
+    expect(await screen.findByText("Verified profile")).toBeInTheDocument();
+    expect(container.querySelector("img")).toHaveAttribute("src", avatarDataUri);
+    expect(screen.getByText("ZNS recipient")).toBeInTheDocument();
+    expect(screen.getByText("Hello")).toBeInTheDocument();
+  });
+
+  it("shows address mismatches as an alert and identifies the retained ZNS destination", async () => {
+    jest.spyOn(zns, "lookupZcashMeProfile").mockResolvedValue({
+      ok: true,
+      profile: { ...baseProfile, address: "u1different" },
+      addressMismatch: true,
+      verdict: "address-mismatch",
+      route: "nym",
+      rttMs: 10,
+    });
+    render(
+      <ZnsProfileCard name="alice.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />,
+    );
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByText(/payment destination remains the ZNS address/i)).toBeInTheDocument();
+  });
+
+  it("warns about a numeric suffix clone such as julian-1782", async () => {
+    jest.spyOn(zns, "lookupZcashMeProfile").mockResolvedValue({
+      ok: true,
+      profile: { ...baseProfile, username: "julian-1782", isSuffixedClone: true, addressVerified: false },
+      addressMismatch: false,
+      verdict: "zns-only",
+      route: "nym",
+      rttMs: 8,
+    });
+    render(
+      <ZnsProfileCard name="julian.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />,
+    );
+    expect(await screen.findByText(/numeric suffix; its name differs from julian\.zcash/i)).toBeInTheDocument();
+    expect(screen.getByText("julian-1782.zcash")).toBeInTheDocument();
+  });
+});

@@ -12,7 +12,7 @@ import {
 } from "../../appstate";
 import Utils from "../../../utils/utils";
 import { useCopy } from "../../common/useCopy";
-import { isSameZnsAlias } from "../../../utils/zns";
+import { extractZnsName, isSameZnsAlias, lookupZcashMeProfile, type ZnsProfileResult } from "../../../utils/zns";
 import routes from "../../../constants/routes.json";
 import getSendManyJSON from "./getSendManyJSON";
 import SendManyJsonType from "./SendManyJSONType";
@@ -135,6 +135,11 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   /** The last step the send was seen at, which tells where it expired. */
   const [reached, setReached] = useState<SendStep>("nym");
   const [authorizing, setAuthorizing] = useState<boolean>(false);
+  const [profileChecks, setProfileChecks] = useState<Record<number, ZnsProfileResult>>({});
+  const [profileChecksForKey, setProfileChecksForKey] = useState<string>("");
+  const [checkingProfiles, setCheckingProfiles] = useState<boolean>(false);
+  const [acknowledgedAddressMismatch, setAcknowledgedAddressMismatch] = useState<boolean>(false);
+  const [includeZnsReplyTo, setIncludeZnsReplyTo] = useState<boolean>(false);
 
   // Every opening starts at the review.
   useEffect(() => {
@@ -142,6 +147,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
       setPhase({ kind: "review" });
       setCreating(true);
       setReached("nym");
+      setIncludeZnsReplyTo(false);
     }
   }, [modalIsOpen]);
 
@@ -152,6 +158,83 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   const sendingTotal: number = recipientsTotal + sendFee;
 
   const currentChainName = currentWallet?.chain_name ?? ServerChainNameEnum.mainChainName;
+  const replyToName = currentWallet ? extractZnsName(currentWallet.alias) : null;
+  const replyToTag = includeZnsReplyTo && replyToName ? `sybyr:${replyToName}` : undefined;
+  const replyToMemoTooLong = !!replyToTag && recipients.some((recipient) => {
+    const memo = (recipient.memo || "") + (recipient.memoReplyTo || "");
+    return new TextEncoder().encode(`${replyToTag}${memo ? `\n${memo}` : ""}`).length > 512;
+  });
+  const profileLookupKey = JSON.stringify(
+    recipients
+      .filter((recipient: ToAddrClass) => !!recipient.znsAlias)
+      .map((recipient: ToAddrClass) => ({ id: recipient.id, name: recipient.znsAlias, address: recipient.to })),
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const rows = JSON.parse(profileLookupKey) as Array<{ id: number; name: string; address: string }>;
+    if (!modalIsOpen || currentChainName !== ServerChainNameEnum.mainChainName || rows.length === 0) {
+      setProfileChecks({});
+      setProfileChecksForKey("");
+      setCheckingProfiles(false);
+      setAcknowledgedAddressMismatch(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+    setProfileChecks({});
+    setProfileChecksForKey("");
+    setCheckingProfiles(true);
+    setAcknowledgedAddressMismatch(false);
+    void Promise.all(
+      rows.map(async (row) => {
+        const result = await lookupZcashMeProfile(row.name, currentChainName, {
+          znsAddress: row.address,
+          fresh: true,
+        });
+        return [row.id, result] as const;
+      }),
+    )
+      .then((entries) => {
+        if (!cancelled) {
+          setProfileChecks(Object.fromEntries(entries));
+          setProfileChecksForKey(profileLookupKey);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingProfiles(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [modalIsOpen, currentChainName, profileLookupKey]);
+
+  const profileRowsForKey = JSON.parse(profileLookupKey) as Array<{ id: number; name: string; address: string }>;
+  const profileVerificationPending =
+    modalIsOpen &&
+    currentChainName === ServerChainNameEnum.mainChainName &&
+    profileRowsForKey.length > 0 &&
+    (checkingProfiles || profileChecksForKey !== profileLookupKey);
+  const profileMismatches = recipients.filter((recipient: ToAddrClass) => {
+    if (profileChecksForKey !== profileLookupKey) return false;
+    const result = profileChecks[recipient.id];
+    return (
+      !!recipient.znsAlias &&
+      result?.ok === true &&
+      (result.addressMismatch || result.profile.address !== recipient.to)
+    );
+  });
+  const profileCloneWarnings = recipients.filter((recipient: ToAddrClass) => {
+    if (profileChecksForKey !== profileLookupKey) return false;
+    const result = profileChecks[recipient.id];
+    return !!recipient.znsAlias && result?.ok === true && result.profile.isSuffixedClone;
+  });
+  const mismatchKey = profileMismatches
+    .map((recipient: ToAddrClass) => `${recipient.id}:${recipient.znsAlias}:${recipient.to}`)
+    .join("|");
+  useEffect(() => {
+    setAcknowledgedAddressMismatch(false);
+  }, [modalIsOpen, mismatchKey]);
 
   // `totalOut` is what the whole transaction spends, every recipient plus the
   // fee. The pool it is drawn from is decided by that total, not by this one
@@ -342,6 +425,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   // a decline leaves the review open. The send runs once: a failure is shown,
   // never retried.
   const confirmSend = async () => {
+    if (profileVerificationPending || replyToMemoTooLong || (profileMismatches.length > 0 && !acknowledgedAddressMismatch)) return;
     setAuthorizing(true);
     let authorized: boolean = false;
     try {
@@ -353,7 +437,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
       showSnackbar(t("send.not-authorized"));
       return;
     }
-    const sendJson: SendManyJsonType[] = getSendManyJSON(sendPageState);
+    const sendJson: SendManyJsonType[] = getSendManyJSON(sendPageState, replyToTag);
     const first: ToAddrClass = recipients[0];
     setSent({
       total: recipientsTotal,
@@ -475,6 +559,60 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
           ))}
         </div>
 
+        {profileVerificationPending && (
+          <div className={styles.infoNote} role="status">
+            Checking Zcash.me recipient profiles over Nym…
+          </div>
+        )}
+
+        {replyToName && (
+          <div className={styles.replyToOption}>
+            <label>
+              <input
+                type="checkbox"
+                checked={includeZnsReplyTo}
+                onChange={(event) => setIncludeZnsReplyTo(event.target.checked)}
+              />
+              Include my ZNS Reply-To ({replyToName})
+            </label>
+            <div className={styles.replyToHelp}>Adds sybyr:{replyToName} to the transaction memo. Off by default.</div>
+            {replyToMemoTooLong && (
+              <div className={styles.znsCloneWarning} role="alert">
+                The Reply-To tag would make a recipient memo exceed the 512-byte limit.
+              </div>
+            )}
+          </div>
+        )}
+
+        {profileCloneWarnings.map((recipient: ToAddrClass) => (
+          <div className={styles.znsCloneWarning} role="status" key={recipient.id}>
+            The Zcash.me profile for {recipient.znsAlias} is unverified and uses a numeric suffix.
+          </div>
+        ))}
+        {profileMismatches.length > 0 && (
+          <div className={styles.znsMismatchWarning} role="alert">
+            <strong>Address mismatch. ZNS remains the payment source.</strong>
+            {profileMismatches.map((recipient: ToAddrClass) => {
+              const result = profileChecks[recipient.id];
+              return result?.ok ? (
+                <div className={styles.znsMismatchRow} key={recipient.id}>
+                  <span>{recipient.znsAlias}</span>
+                  <span>ZNS: {Utils.trimToSmall(recipient.to, 9)}</span>
+                  <span>Zcash.me: {Utils.trimToSmall(result.profile.address, 9)}</span>
+                </div>
+              ) : null;
+            })}
+            <label className={styles.znsMismatchCheckbox}>
+              <input
+                type="checkbox"
+                checked={acknowledgedAddressMismatch}
+                onChange={(event) => setAcknowledgedAddressMismatch(event.target.checked)}
+              />
+              I understand the mismatch and want to send to the ZNS address shown above.
+            </label>
+          </div>
+        )}
+
         <DetailList>
           <DetailRow label={t("send.confirm-privacy-level")} value={<PrivacyBadge level={worst} />} />
           <DetailRow
@@ -509,7 +647,11 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
         <Button variant="quiet" onClick={closeModal}>
           {t("cancel")}
         </Button>
-        <Button variant={nymOn ? "nym" : "primary"} onClick={confirmSend} disabled={authorizing}>
+        <Button
+          variant={nymOn ? "nym" : "primary"}
+          onClick={confirmSend}
+          disabled={authorizing || profileVerificationPending || replyToMemoTooLong || (profileMismatches.length > 0 && !acknowledgedAddressMismatch)}
+        >
           {anyChanged ? t("send.confirm-nym-new") : t("sendscreen.confirm-send")}
         </Button>
       </>

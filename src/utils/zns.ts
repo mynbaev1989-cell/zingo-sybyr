@@ -13,8 +13,8 @@
 import { ServerChainNameEnum } from "../components/appstate";
 import { ipcRenderer } from "../electronBridge";
 
-// Names must be [a-z0-9]{1,62} per the ZNS protocol.
-const ZNS_NAME_RE = /^[a-z0-9]{1,62}$/;
+// Names must be [a-z0-9]{1,63} per the ZNS protocol.
+const ZNS_NAME_RE = /^[a-z0-9]{1,63}$/;
 
 // The suffix is ours, not the protocol's: a registration is the bare name
 // and the rules forbid a dot inside it, so the registry never sees
@@ -28,15 +28,46 @@ const ZNS_NAME_RE = /^[a-z0-9]{1,62}$/;
 // These two earn their place by being in circulation — .zcash from
 // zcashnames itself, .zec from Edge, which hands out names in that form —
 // so someone typing one is asking for a name. Nothing else is.
-const ZNS_ALIAS_RE = /^([a-z0-9]{1,62})\.(?:zcash|zec)$/i;
+const ZNS_ALIAS_RE = /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i;
+
+const SPOOF_CHAR_RE = /[^\x20-\x7E]|[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/;
+
+/** True when a recipient entry contains non-ASCII or invisible characters. */
+export function detectSpoofRisk(value: string): boolean {
+  return SPOOF_CHAR_RE.test(value);
+}
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 type CacheEntry = { address: string | null; expiresAt: number };
 const cache: Map<string, CacheEntry> = new Map();
 
+export type ZnsRoute = "nym" | "clearnet" | "cache";
+export type ZnsTrustVerdict = "verified-match" | "zns-only" | "address-mismatch" | "clearnet-warning";
+
 export type ZnsResolveResult =
-  | { ok: true; address: string }
-  | { ok: false; reason: "not-found" | "network" | "unsupported-chain" | "invalid-name" };
+  | { ok: true; address: string; route?: ZnsRoute; rttMs?: number; txid?: string; height?: number; expiresAt?: string; proofVerified?: boolean; endpoint?: string }
+  | { ok: false; reason: "not-found" | "network" | "mixnet-unavailable" | "unsupported-chain" | "invalid-name"; route?: ZnsRoute };
+
+export type ZcashMeProfile = {
+  username: string;
+  displayName: string | null;
+  address: string;
+  addressVerified: boolean;
+  znsActive: boolean;
+  isSuffixedClone: boolean;
+  lastVerifiedAt: string | null;
+  bio: string | null;
+  location: string | null;
+  avatarDataUri: string | null;
+  links: Array<{ platform: string; label: string; url: string }>;
+};
+
+export type ZnsProfileResult =
+  | { ok: true; profile: ZcashMeProfile; addressMismatch: boolean; verdict: ZnsTrustVerdict; route: ZnsRoute; rttMs: number }
+  | { ok: false; reason: "not-found" | "mainnet-only" | "mixnet-unavailable" | "network" | "invalid-name"; route: ZnsRoute };
+
+type ProfileCacheEntry = { result: Extract<ZnsProfileResult, { ok: true }>; expiresAt: number };
+const profileCache: Map<string, ProfileCacheEntry> = new Map();
 
 /** True if `s` looks like a ZNS alias (e.g. "alice.zcash" or "alice.zec"). */
 export function isZnsAlias(s: string): boolean {
@@ -82,7 +113,7 @@ export function labelWithZnsAlias(label: string, alias: string): string {
  * holds exactly one: "Pepe (pepe.zec)" gives "pepe.zec".
  */
 export function znsAliasInLabel(label: string): string | null {
-  const found = [...label.matchAll(/\(([a-z0-9]{1,62}\.(?:zcash|zec))\)/gi)];
+  const found = [...label.matchAll(/\(([a-z0-9]{1,63}\.(?:zcash|zec))\)/gi)];
   if (found.length !== 1 || !label.trim().endsWith(found[0][0])) return null;
   return found[0][1].toLowerCase();
 }
@@ -95,18 +126,22 @@ export function znsAliasInLabel(label: string): string | null {
 export async function resolveZnsAlias(
   aliasOrName: string,
   chain: ServerChainNameEnum | "",
-  { fresh = false }: { fresh?: boolean } = {},
+  { fresh = false, allowClearnet }: { fresh?: boolean; allowClearnet?: boolean } = {},
 ): Promise<ZnsResolveResult> {
   const bare = aliasOrName.includes(".") ? extractZnsName(aliasOrName) : aliasOrName.trim().toLowerCase();
   if (!bare || !ZNS_NAME_RE.test(bare)) return { ok: false, reason: "invalid-name" };
 
-  const cacheKey = `${chain}:${bare}`;
+  const cacheKey = `${chain}:${bare}:clearnet-${allowClearnet === true}`;
   const cached = cache.get(cacheKey);
   if (!fresh && cached && cached.expiresAt > Date.now()) {
-    return cached.address ? { ok: true, address: cached.address } : { ok: false, reason: "not-found" };
+    return cached.address
+      ? { ok: true, address: cached.address, route: "cache" }
+      : { ok: false, reason: "not-found", route: "cache" };
   }
 
-  const result: ZnsResolveResult = await ipcRenderer.invoke("zns:resolve", bare, chain);
+  const result: ZnsResolveResult = await (allowClearnet === undefined
+    ? ipcRenderer.invoke("zns:resolve", bare, chain)
+    : ipcRenderer.invoke("zns:resolve", bare, chain, { allowClearnet }));
 
   // Cache successful resolutions and not-found (negative caching), but NOT
   // network / unsupported-chain errors — those should retry next call.
@@ -117,6 +152,45 @@ export async function resolveZnsAlias(
   }
 
   return result;
+}
+
+/**
+ * Fetch the public Zcash.me profile through the main-process IPC. Renderer code
+ * never makes a direct network request; the main process routes it over Nym.
+ */
+export async function lookupZcashMeProfile(
+  aliasOrName: string,
+  chain: ServerChainNameEnum | "",
+  { znsAddress, fresh = false }: { znsAddress?: string; fresh?: boolean } = {},
+): Promise<ZnsProfileResult> {
+  const bare = aliasOrName.includes(".")
+    ? extractZnsName(aliasOrName)
+    : aliasOrName.trim().toLowerCase();
+  if (!bare || !ZNS_NAME_RE.test(bare) || detectSpoofRisk(aliasOrName)) {
+    return { ok: false, reason: "invalid-name", route: "nym" };
+  }
+  if (chain !== ServerChainNameEnum.mainChainName) {
+    return { ok: false, reason: "mainnet-only", route: "nym" };
+  }
+
+  const key = `${chain}:${bare}:${znsAddress ?? ""}`;
+  const cached = profileCache.get(key);
+  if (!fresh && cached && cached.expiresAt > Date.now()) return cached.result;
+
+  try {
+    const result = (await ipcRenderer.invoke("zns:profile", bare, chain, { znsAddress })) as ZnsProfileResult;
+    if (result?.ok) {
+      profileCache.set(key, { result, expiresAt: Date.now() + CACHE_TTL_MS });
+    }
+    return result ?? { ok: false, reason: "network", route: "nym" };
+  } catch {
+    // A missing or unavailable IPC handler must never trigger a renderer fetch.
+    return { ok: false, reason: "network", route: "nym" };
+  }
+}
+
+export function _clearZnsProfileCacheForTests(): void {
+  profileCache.clear();
 }
 
 /** Test-only: drop all cached entries. */
