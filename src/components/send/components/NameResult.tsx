@@ -48,7 +48,7 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
             lookup.route === "nym"
               ? ` · via Nym${lookup.rttMs != null ? ` · ${(lookup.rttMs / 1000).toFixed(1)}s` : ""}`
               : lookup.route === "cache"
-                ? " · cache"
+                ? " · via cache"
                 : lookup.route === "clearnet"
                   ? " · clearnet"
                   : ""
@@ -64,7 +64,7 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
   const body = (
     <>
       <div style={{ fontWeight: 600, color: "var(--fg-default)" }}>{lookup.name}</div>
-      <div className={cstyles.small} style={{ color: toneColor, marginTop: "2px" }}>
+      <div className={cstyles.small} style={{ color: toneColor, marginTop: "4px" }}>
         {line} {lookup.kind === "failed" && onRetry && <button type="button" onClick={onRetry}>Retry</button>}
       </div>
     </>
@@ -77,8 +77,8 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
       style={{
         display: "block",
         width: "100%",
-        marginTop: "6px",
-        padding: "10px 12px",
+        marginTop: "8px",
+        padding: "12px",
         background: "var(--bg-canvas)",
         border: "1px solid var(--border-subtle)",
         borderRadius: "var(--radius-sm)",

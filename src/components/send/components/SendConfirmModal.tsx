@@ -24,6 +24,7 @@ import { CheckIcon, CopyIcon, MailIcon, SquareArrowOutUpRightIcon, TriangleAlert
 import Icon from "../../ui/Icon";
 import IconButton from "../../ui/IconButton";
 import Button from "../../ui/Button";
+import { Checkbox } from "../../ui/Choice";
 import Avatar from "../../ui/Avatar";
 import { Badge, StatusPill, type Tone } from "../../ui/Badge";
 import { DetailList, DetailRow } from "../../ui/DetailList";
@@ -571,14 +572,11 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
 
         {replyToName && (
           <div className={styles.replyToOption}>
-            <label>
-              <input
-                type="checkbox"
-                checked={includeZnsReplyTo}
-                onChange={(event) => setIncludeZnsReplyTo(event.target.checked)}
-              />
-              Include my ZNS Reply-To ({replyToName})
-            </label>
+            <Checkbox
+              checked={includeZnsReplyTo}
+              onChange={(event) => setIncludeZnsReplyTo(event.target.checked)}
+              label={<>Include my ZNS Reply-To (<span style={{ overflowWrap: "anywhere" }}>{replyToName}</span>)</>}
+            />
             <div className={styles.replyToHelp}>Adds sybyr:{replyToName} to the transaction memo. Off by default.</div>
             {replyToMemoTooLong && (
               <div className={styles.znsCloneWarning} role="alert">

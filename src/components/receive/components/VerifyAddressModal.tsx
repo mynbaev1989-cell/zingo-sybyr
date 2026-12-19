@@ -52,7 +52,7 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
       if (isName) {
         // Поддерживаем регистронезависимые .zcash и .zec алиасы, как в Send.
         const name = /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i.exec(input.trim())?.[1]?.toLowerCase();
-        if (!name || !currentWallet) throw new Error("Use a name like alice.zcash");
+        if (!name || !currentWallet) throw new Error("Use a name like alice.zcash or alice.zec");
         const resolved = await resolvePrivateName(name, currentWallet.chain_name);
         if (request !== generation.current) return;
         target = resolved.address;
@@ -63,7 +63,7 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
     } catch (err) {
       if (request === generation.current) {
         setError(
-          isName ? "Could not verify this .zcash name via Nym" : String(err instanceof Error ? err.message : err),
+          isName ? "Could not verify this name via Nym" : String(err instanceof Error ? err.message : err),
         );
       }
     } finally {
@@ -81,8 +81,8 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
           <Button variant="quiet" onClick={onClose}>
             {t("cancel")}
           </Button>
-          <Button variant="primary" busy={busy} disabled={!address} onClick={verify}>
-            {t("verify")}
+          <Button variant={isName ? "nym" : "primary"} busy={busy} disabled={!address} onClick={verify}>
+            {isName ? "Verify via Nym" : t("verify")}
           </Button>
         </>
       }

@@ -25,6 +25,6 @@ describe("NameResult route labels", () => {
         onPick={onPick}
       />
     );
-    expect(screen.getByText("Not in your contacts · u1alice · " + route)).toBeInTheDocument();
+    expect(screen.getByText("Not in your contacts · u1alice · " + (route === "cache" ? "via cache" : route))).toBeInTheDocument();
   });
 });
