@@ -49,6 +49,25 @@
         "expected_reason": "invalid-name"
       },
       {
+        "id": "claim_memo_512_bytes",
+        "name": "zingosybyr",
+        "term": "1y",
+        "address_length": 488,
+        "zec_usd": 643.62,
+        "expected_valid": true,
+        "expected_usd": 18,
+        "expected_min_zats_with_buffer": 2852615
+      },
+      {
+        "id": "claim_memo_513_bytes",
+        "name": "zingosybyr",
+        "term": "1y",
+        "address_length": 489,
+        "zec_usd": 643.62,
+        "expected_valid": false,
+        "expected_reason": "memo-too-long"
+      },
+      {
         "id": "claim_memo_utf8_limit_exceeded",
         "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "term": "1y",

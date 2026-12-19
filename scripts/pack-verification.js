@@ -18,7 +18,6 @@ const { spawnSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(ROOT, "dist-verify");
-const STAGE_DIR = path.join(OUT_DIR, "bundle");
 const ZIP_PATH = path.join(OUT_DIR, "sybyr-verification-build-weekend-2026.zip");
 
 function runCapture(cmd, args) {
@@ -29,11 +28,24 @@ function runCapture(cmd, args) {
     maxBuffer: 32 * 1024 * 1024,
     env: { ...process.env, CI: "true" },
   });
+  if (res.error) throw res.error;
   return res;
 }
 
-fs.rmSync(OUT_DIR, { recursive: true, force: true });
-fs.mkdirSync(STAGE_DIR, { recursive: true });
+function cleanHead() {
+  const status = runCapture("git", ["status", "--porcelain", "--untracked-files=no"]);
+  const head = runCapture("git", ["rev-parse", "HEAD"]);
+  if (status.status !== 0 || status.stdout.trim() || head.status !== 0) {
+    throw new Error("Packaging requires a clean tracked tree and a readable HEAD");
+  }
+  return head.stdout.trim();
+}
+
+const commit = cleanHead();
+fs.mkdirSync(OUT_DIR, { recursive: true });
+const STAGE_DIR = fs.mkdtempSync(path.join(OUT_DIR, "bundle-"));
+fs.rmSync(ZIP_PATH, { force: true });
+fs.rmSync(`${ZIP_PATH}.sha256`, { force: true });
 
 console.log("[pack-verification] Running scripts/sybyr-verify.js...");
 const verifyRes = runCapture(process.execPath, [path.join(ROOT, "scripts", "sybyr-verify.js")]);
@@ -44,14 +56,15 @@ const scrubRoot = (text) => text.replace(rootRe, "<repo>");
 const verifyLog = scrubRoot((verifyRes.stdout || "") + "\n" + (verifyRes.stderr || ""));
 fs.writeFileSync(path.join(STAGE_DIR, "sybyr-verify.log"), verifyLog, "utf8");
 if (verifyRes.status !== 0) {
-  console.error("[pack-verification] sybyr-verify.js failed! See dist-verify/bundle/sybyr-verify.log");
+  console.error(`[pack-verification] Verification failed. See ${STAGE_DIR}/sybyr-verify.log`);
   process.exit(verifyRes.status || 1);
 }
 
-const headRes = runCapture("git", ["rev-parse", "HEAD"]);
+
 const branchRes = runCapture("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
+if (branchRes.status !== 0) throw new Error(branchRes.stderr);
 const commitMeta = [
-  `commit: ${(headRes.stdout || "").trim()}`,
+  `commit: ${commit}`,
   `branch: ${(branchRes.stdout || "").trim()}`,
   `generated_utc: ${new Date().toISOString()}`,
   `node_version: ${process.version}`,
@@ -82,27 +95,25 @@ const filesToInclude = [
 
 for (const rel of filesToInclude) {
   const src = path.join(ROOT, rel);
-  if (!fs.existsSync(src)) {
-    console.warn(`[pack-verification] Warning: optional file missing, skipping: ${rel}`);
-    continue;
-  }
   const dest = path.join(STAGE_DIR, rel);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(src, dest);
 }
 
 console.log("[pack-verification] Creating zip archive...");
+if (cleanHead() !== commit) throw new Error("HEAD changed while packaging");
 let zipRes;
 if (process.platform === "win32") {
   // Use forward-slash ZIP entry names (PKWARE APPNOTE §4.4.17.1) so Linux/macOS extractors unpack cleanly.
   const psZipScript = [
+    "$ErrorActionPreference='Stop'",
     "$ProgressPreference='SilentlyContinue'",
     "Add-Type -AssemblyName System.IO.Compression",
     "Add-Type -AssemblyName System.IO.Compression.FileSystem",
     "$root = (Resolve-Path $env:SYBYR_STAGE_DIR).Path.TrimEnd('\\','/')",
     "$zip = [System.IO.Compression.ZipFile]::Open($env:SYBYR_ZIP_PATH, [System.IO.Compression.ZipArchiveMode]::Create)",
     "try {",
-    "  Get-ChildItem -LiteralPath $root -Recurse -File | ForEach-Object {",
+    "  Get-ChildItem -LiteralPath $root -Recurse -File -Force | ForEach-Object {",
     "    $rel = $_.FullName.Substring($root.Length + 1).Replace('\\', '/')",
     "    [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $rel)",
     "  }",
@@ -123,6 +134,7 @@ if (zipRes.status !== 0 || !fs.existsSync(ZIP_PATH)) {
   process.exit(1);
 }
 
+fs.rmSync(STAGE_DIR, { recursive: true, force: true });
 const zipHash = crypto.createHash("sha256").update(fs.readFileSync(ZIP_PATH)).digest("hex");
 fs.writeFileSync(`${ZIP_PATH}.sha256`, `${zipHash}  ${path.basename(ZIP_PATH)}\n`, "utf8");
 console.log(`[pack-verification] Created ${ZIP_PATH}`);

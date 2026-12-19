@@ -7,6 +7,7 @@
  * тесты Electron main, Jest-тесты (включая tokens.test.ts) и опционально SES E2E.
  */
 
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -48,9 +49,22 @@ async function checkVectors() {
   const {
     createZnsIdentity,
     sniffImageMime,
+    claimUsd,
+    claimZats,
     validateResolverUrl,
     isAvatarHost,
   } = require(path.join(ROOT, "public", "znsIdentity.js"));
+  const pricing = parsed.zns_claim_pricing;
+  assert.equal(pricing.annual_usd_by_length.length, 10);
+  pricing.annual_usd_by_length.forEach((annual, i) => {
+    const name = "a".repeat(i + 1);
+    assert.equal(claimUsd(name, "1y"), annual);
+    assert.equal(claimUsd(name, "forever"), annual * pricing.forever_multiplier);
+    assert.equal(claimZats(annual, 100), annual * (10000 + pricing.volatility_buffer_bps) * 100);
+  });
+  for (const key of ["zns_claim_pricing", "spoof_shield", "avatar_magic_bytes", "reply_to_memo"]) {
+    assert.ok(parsed[key].cases.length > 0, key);
+  }
   const testTreasury = "utest1" + "t".repeat(70);
   const testUa = "utest1" + "q".repeat(70);
   const zns = createZnsIdentity({
@@ -68,6 +82,8 @@ async function checkVectors() {
     const out = await zns.claimInfo(c.name, c.term, addr, "test", { zecUsdPrice: c.zec_usd || 600 });
     if (c.expected_valid) {
       if (!out.ok) throw new Error(`Vector ${c.id}: expected ok, got ${out.reason}`);
+      assert.equal(out.memo, `ZNS:claim:${c.term}:${c.name}:${addr}`, c.id);
+      assert.equal(out.treasuryAddress, testTreasury, c.id);
       if (out.usdPrice !== c.expected_usd) throw new Error(`Vector ${c.id}: USD ${out.usdPrice} !== ${c.expected_usd}`);
       if (out.estimatedZats !== c.expected_min_zats_with_buffer) {
         throw new Error(`Vector ${c.id}: exact zats ${out.estimatedZats} !== ${c.expected_min_zats_with_buffer}`);
@@ -140,6 +156,32 @@ async function checkVectors() {
   console.log(`PASS: vectors/sybyr-vectors.json verified against production znsIdentity.js (${actual.slice(0, 16)}...)`);
 }
 
+function checkRecordedSamples() {
+  const raw = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/measurements-raw.json"), "utf8"));
+  assert.equal(raw.runs, 5);
+  assert.equal(raw.clearnetCallsObserved, 0);
+  const { ramCacheHit: cache } = raw.operations;
+  assert.equal(cache.route, "cache");
+  assert.equal(cache.okRuns, raw.runs);
+  for (const key of ["mainnetResolve", "testnetResolve", "testnetDoctorProbe", "mainnetProfileAndAvatar", "ramCacheHit"]) {
+    const op = raw.operations[key];
+    const samples = key === "ramCacheHit" ? op.samplesMs : op.metrics.runs;
+    assert.equal(samples.length, op.okRuns, key);
+    assert.ok(samples.length > 0 && samples.length <= raw.runs, key);
+    assert.ok(samples.every((n) => Number.isFinite(n) && n >= 0), key);
+    if (op.metrics) {
+      assert.equal(op.metrics.min, Math.min(...samples), key);
+      assert.equal(op.metrics.max, Math.max(...samples), key);
+      const sorted = [...samples].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      const median = sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+      assert.equal(op.metrics.median, median, key);
+      assert.equal(op.metrics.p95, sorted[Math.ceil(sorted.length * 0.95) - 1], key);
+    }
+  }
+  console.log("PASS: Recorded sample counts and ranges (offline consistency only)");
+}
+
 function checkPreloadSecurityBoundary() {
   console.log("\n==> [sybyr:verify] Preload least-privilege boundary (Attack A1)");
   const preloadSrc = fs.readFileSync(path.join(ROOT, "public", "preload.js"), "utf8");
@@ -206,6 +248,8 @@ function checkLavaMoatPolicyHash() {
 (async () => {
   try {
     await checkVectors();
+    checkRecordedSamples();
+    fs.accessSync(path.join(ROOT, "src/utils/sybyrVectors.test.ts"));
     checkPreloadSecurityBoundary();
     checkNoRendererExternalFetch();
     checkLavaMoatPolicyHash();
@@ -214,6 +258,7 @@ function checkLavaMoatPolicyHash() {
       runStep("Verify zero uncommitted LavaMoat policy drift", "git", [
         "diff",
         "--exit-code",
+        "HEAD",
         "--",
         "lavamoat/webpack/policy.json",
       ]);
@@ -255,18 +300,21 @@ function checkLavaMoatPolicyHash() {
         "tokens|sybyrVectors|zns|NameResult|ZnsProfile|SendConfirm|Addressbook|recheckZns|refreshZns|getSendManyJSON|DashboardExtras|znsReverse|History|TransferDrawer|Messages|Receive|VerifyAddress|MixnetDoctor|ClaimZns",
         "--watchAll=false",
         "--testTimeout=15000",
+        "--maxWorkers=2",
+        "--silent",
       ],
       { CI: "true" },
     );
 
-    if (process.argv.includes("--e2e")) {
-      const e2ePath = path.join(ROOT, "scripts", "sybyr-e2e.js");
-      if (!fs.existsSync(e2ePath)) {
-        throw new Error("Required E2E proof script missing: scripts/sybyr-e2e.js");
-      }
-      runStep("SES lockdown forbiddenFetch live E2E proof", process.execPath, ["scripts/sybyr-e2e.js"]);
+    const live = process.argv.includes("--live");
+    if (live || process.argv.includes("--e2e")) {
+      runStep(live ? "Live Nym and SES checks" : "Offline native checks", process.execPath, [
+        "scripts/sybyr-e2e.js",
+        ...(live ? ["--live"] : []),
+      ]);
+    } else {
+      console.log("Native and live E2E excluded. Use --e2e for native checks or --live for both.");
     }
-
     console.log("\nALL SYBYR VERIFICATION GATES PASSED.");
   } catch (err) {
     console.error(`\nSYBYR VERIFY FAILED: ${err.message}`);

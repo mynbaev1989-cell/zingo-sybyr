@@ -1,16 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 
-/**
- * Zingo Sybyr — SES Lockdown + throwing `forbiddenFetch` E2E Proof (`scripts/sybyr-e2e.js`).
- *
- * Режимы:
- *   node scripts/sybyr-e2e.js          — быстрый оффлайн-пруф Attack A1 (SSRF в Rust) + Attack A2 (fail-closed)
- *   node scripts/sybyr-e2e.js --live   — живой E2E через реальный Nym 4.0 mixnet:
- *     doctorProbe + resolve(almatymeetup/test) + reverse + resolve(zechariah/main) +
- *     profile(zechariah/main) С ЖИВЫМ АВАТАРОМ ЧЕРЕЗ NYM + claimInfo(zingosybyr/test),
- *     всё при 0 вызовах globalThis.fetch и clearnetFetch под SES lockdown!
- */
+// Both modes require SES. Offline checks cover native URL validation and refusal without a wallet.
+// --live also observes the two JS fetch paths, not OS traffic.
 
 const fs = require("fs");
 const os = require("os");
@@ -151,13 +143,15 @@ async function runLiveNymProof(native) {
     assert.strictEqual(quote.ok, true, `claimInfo failed: ${JSON.stringify(quote)}`);
     assert.strictEqual(quote.route, "nym");
     assert.ok(quote.treasuryAddress.startsWith("utest1"), "expected live treasuryAddress");
-    assert.ok(quote.memo.startsWith("ZNS:claim:1y:zingosybyr:"), "expected valid ZNS:claim memo");
+    assert.strictEqual(quote.memo, `ZNS:claim:1y:zingosybyr:${resTest.address}`);
+    assert.strictEqual(quote.estimatedZats, 2852615);
+    assert.strictEqual(quote.available, false, "Expected registered Testnet fixture zingosybyr");
     console.log(
       `[sybyr-e2e --live] 6/6 claimInfo(zingosybyr, 1y, test) OVER NYM: available=${quote.available}, usd=$${quote.usdPrice}, zats=${quote.estimatedZats}`,
     );
 
     assert.strictEqual(clearnetFetchAttempts, 0, `Expected 0 clearnet fetch attempts, saw ${clearnetFetchAttempts}`);
-    console.log("[sybyr-e2e --live] PASS: ALL 6 LIVE NYM 4.0 PROOFS SUCCEEDED WITH 0 CLEARNET CALLS!");
+    console.log("[sybyr-e2e --live] PASS: 6 live checks completed. No transaction was sent.");
   } finally {
     try {
       native.deinitialize();
@@ -192,6 +186,15 @@ async function main() {
   );
 
   console.log("[sybyr-e2e] Track 1 native exports detected — verifying Attack A1 (Rust SSRF URL guard)...");
+  // Accepted URLs must reach the wallet check before any live client is started.
+  const noWallet = /Lightclient is not initialized|Offline: no network access/;
+  for (const url of vectors.ssrf_url_guard.mixnet_post_allowed) {
+    await assert.rejects(native.mixnet_post(url, "{}", "application/json", 5000), noWallet, url);
+  }
+  for (const url of vectors.ssrf_url_guard.mixnet_fetch_bytes_allowed) {
+    await assert.rejects(native.mixnet_fetch_bytes(url, 1024, 5000), noWallet, url);
+  }
+
   for (const item of vectors.ssrf_url_guard.mixnet_post_rejected) {
     let rejected = false;
     try {
@@ -253,7 +256,7 @@ async function main() {
   }
 
   assert.strictEqual(clearnetFetchAttempts, 0, `Expected 0 clearnet fetch attempts, saw ${clearnetFetchAttempts}`);
-  console.log("[sybyr-e2e] PASS: 0 clearnet fetch() calls observed under SES lockdown + forbiddenFetch.");
+  console.log("[sybyr-e2e] PASS: No calls observed at the two instrumented JS fetch paths. No packet capture.");
   process.exit(0);
 }
 
