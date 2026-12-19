@@ -671,6 +671,17 @@ describe("SendConfirmModal review", () => {
       expect(screen.getByText(/gone\.zec no longer points to any address/)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Confirm & send/ })).not.toBeInTheDocument();
     });
+
+    it("suppresses ZNS Reply-To checkbox for protocol ZNS:claim memos", () => {
+      const namedWallet = { ...mainnetWallet, alias: "zingosybyr.zcash" };
+      render(
+        <SendConfirmModal
+          {...makeProps({ toaddr: { to, memo: "ZNS:claim:1y:zingosybyr:u1mine" } })}
+        />,
+        { contextOverrides: { currentWallet: namedWallet } },
+      );
+      expect(screen.queryByLabelText(/Include my ZNS Reply-To/i)).not.toBeInTheDocument();
+    });
   });
 
   it("Tests that the fee, the privacy, the route and the total are stated once", () => {

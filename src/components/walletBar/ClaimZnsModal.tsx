@@ -315,23 +315,39 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
       {error && <AlertBanner tone="warning">{error}</AlertBanner>}
       {ready && quote && (
         <>
-          <p role="status" style={{ color: "var(--fg-nym)" }}>
+          <p role="status" style={{ color: "var(--fg-nym)", margin: "8px 0 4px", fontWeight: 600 }}>
             {name}.zcash is available via Nym
           </p>
-          <p>
+          <p style={{ margin: "0 0 6px", fontSize: "var(--text-sm)" }}>
             The registry price is USD {quote.usdPrice}. Including the 2% buffer, you pay {(ready / 1e8).toFixed(8)}{" "}
             {chain === "test" ? "TAZ" : "ZEC"}. Network fee calculated in Send.
           </p>
-          <details open style={{ overflowWrap: "anywhere" }}>
-            <summary>Check the treasury address and memo from your resolver</summary>
-            <p>{quote.treasuryAddress}</p>
-            <p>{quote.memo}</p>
+          <details
+            style={{
+              overflowWrap: "anywhere",
+              fontSize: "var(--text-xs)",
+              background: "var(--bg-canvas)",
+              border: "1px solid var(--border-subtle)",
+              borderRadius: "var(--radius-sm)",
+              padding: "8px 10px",
+              margin: "6px 0",
+            }}
+          >
+            <summary style={{ cursor: "pointer", color: "var(--fg-muted)" }}>
+              Check the treasury address and memo from your resolver
+            </summary>
+            <p style={{ fontFamily: "var(--font-mono)", fontSize: "var(--text-2xs)", color: "var(--fg-muted)", margin: "6px 0 4px" }}>
+              {quote.treasuryAddress}
+            </p>
+            <p style={{ fontFamily: "var(--font-mono)", fontSize: "var(--text-2xs)", color: "var(--fg-muted)", margin: 0 }}>
+              {quote.memo}
+            </p>
           </details>
-          <label style={{ display: "block", overflowWrap: "anywhere" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: "8px", margin: "8px 0 4px", fontSize: "var(--text-sm)", overflowWrap: "anywhere", cursor: "pointer" }}>
             <input type="checkbox" checked={rename} onChange={(e) => setRename(e.target.checked)} /> Use {name}.zcash as
             my wallet name
           </label>
-          <p>
+          <p style={{ margin: "4px 0 0", fontSize: "var(--text-xs)", color: "var(--fg-muted)" }}>
             Keep the amount and memo unchanged and leave Reply-To off. After confirmation, open the wallet menu and
             select Check registration to verify the name{rename && " and rename this wallet"}.
           </p>

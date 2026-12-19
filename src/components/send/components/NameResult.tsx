@@ -53,11 +53,16 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
                   ? " · clearnet"
                   : ""
           }`;
-  const tone = lookup.kind === "missing" || lookup.kind === "failed" ? cstyles.red : cstyles.sublight;
+  const toneColor =
+    lookup.kind === "missing" || lookup.kind === "failed"
+      ? "var(--fg-danger)"
+      : lookup.kind === "found" && lookup.route === "nym"
+        ? "var(--fg-nym)"
+        : "var(--fg-muted)";
   const body = (
     <>
-      <div>{lookup.name}</div>
-      <div className={`${tone} ${cstyles.small}`}>
+      <div style={{ fontWeight: 600, color: "var(--fg-default)" }}>{lookup.name}</div>
+      <div className={cstyles.small} style={{ color: toneColor, marginTop: "2px" }}>
         {line} {lookup.kind === "failed" && onRetry && <button type="button" onClick={onRetry}>Retry</button>}
       </div>
     </>
@@ -70,9 +75,11 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
       style={{
         display: "block",
         width: "100%",
-        padding: "8px 4px",
-        background: "none",
-        border: "none",
+        marginTop: "6px",
+        padding: "10px 12px",
+        background: "var(--bg-canvas)",
+        border: "1px solid var(--border-subtle)",
+        borderRadius: "var(--radius-sm)",
         color: "inherit",
         cursor: "pointer",
         textAlign: "left",

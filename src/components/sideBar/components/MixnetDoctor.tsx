@@ -276,7 +276,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
   }
 
   return (
-    <div className={styles.section}>
+    <div className={styles.znsBlock}>
       {probe && (
         <div className={styles.stepValue} role="status">
           <span className={probe.ok ? styles.ok : styles.warn}>

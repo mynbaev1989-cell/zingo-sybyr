@@ -75,3 +75,16 @@ it("rejects a Cyrillic lookalike before sending a query", async () => {
   expect(ipcRenderer.invoke).not.toHaveBeenCalled();
   expect(native.check_my_address).not.toHaveBeenCalled();
 });
+
+it("accepts mixed-case .zcash and .zec aliases", async () => {
+  ipcRenderer.invoke
+    .mockReset()
+    .mockResolvedValueOnce({ chain: "test" })
+    .mockResolvedValueOnce({ ok: true, address: "utest1mine", route: "nym", rttMs: 900 });
+  native.check_my_address.mockResolvedValue('{"is_wallet_address":true}');
+  showNameCheck();
+  typeAndVerify("ZingoSybyr.ZEC");
+  expect(await screen.findByText(/^This address belongs to this wallet/)).toBeInTheDocument();
+  expect(ipcRenderer.invoke).toHaveBeenLastCalledWith("zns:resolve", "zingosybyr", "test");
+  expect(native.check_my_address).toHaveBeenCalledWith("utest1mine");
+});

@@ -50,7 +50,8 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
     try {
       let target = address;
       if (isName) {
-        const name = /^([a-z0-9]{1,63})\.zcash$/.exec(input.trim())?.[1];
+        // Поддерживаем регистронезависимые .zcash и .zec алиасы, как в Send.
+        const name = /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i.exec(input.trim())?.[1]?.toLowerCase();
         if (!name || !currentWallet) throw new Error("Use a name like alice.zcash");
         const resolved = await resolvePrivateName(name, currentWallet.chain_name);
         if (request !== generation.current) return;

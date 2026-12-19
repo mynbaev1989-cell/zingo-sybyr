@@ -158,7 +158,11 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   const sendingTotal: number = recipientsTotal + sendFee;
 
   const currentChainName = currentWallet?.chain_name ?? ServerChainNameEnum.mainChainName;
-  const replyToName = currentWallet ? extractZnsName(currentWallet.alias) : null;
+  // Никогда не предлагаем Reply-To поверх протокольного ZNS:claim мемо, чтобы не сломать парсер zns-mint.
+  const hasProtocolClaimMemo = recipients.some((recipient: ToAddrClass) =>
+    (recipient.memo || "").startsWith("ZNS:claim:"),
+  );
+  const replyToName = !hasProtocolClaimMemo && currentWallet ? extractZnsName(currentWallet.alias) : null;
   const replyToTag = includeZnsReplyTo && replyToName ? `sybyr:${replyToName}` : undefined;
   const replyToMemoTooLong = !!replyToTag && recipients.some((recipient) => {
     const memo = (recipient.memo || "") + (recipient.memoReplyTo || "");
