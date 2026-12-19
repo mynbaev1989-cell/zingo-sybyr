@@ -575,7 +575,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
             <Checkbox
               checked={includeZnsReplyTo}
               onChange={(event) => setIncludeZnsReplyTo(event.target.checked)}
-              label={<>Include my ZNS Reply-To ({replyToName})</>}
+              label={<>Include my ZNS Reply-To (<span style={{ overflowWrap: "anywhere" }}>{replyToName}</span>)</>}
             />
             <div className={styles.replyToHelp}>Adds sybyr:{replyToName} to the transaction memo. Off by default.</div>
             {replyToMemoTooLong && (
