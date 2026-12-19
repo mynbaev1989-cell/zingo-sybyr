@@ -77,4 +77,18 @@ describe("Sybyr Spoof Shield Layer 3 (local prior-payment memory & address poiso
     expect(detectAddressPoisoning(poisonedAliceUa, [wrongChain], failedHistory, MAIN)).toBeNull();
     expect(detectAddressPoisoning("u1short", [new AddressBookEntryClass("S", "u1shor2", MAIN, "ZEC")], [], MAIN)).toBeNull();
   });
+
+  it("catches uppercase Bech32m lookalikes while treating exact uppercase Bech32m contacts as trusted", () => {
+    const contact = new AddressBookEntryClass("Alice", aliceUa, MAIN, "ZEC", "alice.zcash");
+    expect(detectAddressPoisoning(poisonedAliceUa.toUpperCase(), [contact], [], MAIN)).toEqual({
+      address: aliceUa,
+      label: "Alice",
+      source: "contact",
+    });
+    expect(detectAddressPoisoning(aliceUa.toUpperCase(), [contact], [], MAIN)).toBeNull();
+    expect(summarizePriorPayments(aliceUa.toUpperCase(), [sent(aliceUa, "tx-upper", 1_700_000_000)])).toEqual({
+      count: 1,
+      lastTime: 1_700_000_000,
+    });
+  });
 });

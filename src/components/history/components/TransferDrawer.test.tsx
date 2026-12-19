@@ -325,4 +325,33 @@ describe("TransferDrawer — removing a failed transaction", () => {
     renderDrawer();
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
   });
+
+  it("masks resolved ZNS names in single and batch views while Discreet Mode is active", () => {
+    const addrA = "u1recipienta000000000000000000000000";
+    const addrB = "u1recipientb000000000000000000000000";
+    const resolvedNames = new Map([
+      [addrA, "alice.zcash · via Nym · 1.0s"],
+      [addrB, "bob.zcash · via Nym · 1.0s"],
+    ]);
+
+    const { unmount } = renderDrawer(
+      makeVt({ address: addrA }),
+      { resolvedNames },
+      { contextOverrides: { discreet: true } },
+    );
+    expect(screen.queryByText(/alice\.zcash/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("••••").length).toBeGreaterThan(0);
+    unmount();
+
+    const first = makeVt({ address: addrA, amount: 1 });
+    const second = makeVt({ address: addrB, amount: 2 });
+    renderDrawer(
+      first,
+      { item: { key: "batch", vt: first, recipients: [first, second] }, resolvedNames },
+      { contextOverrides: { discreet: true } },
+    );
+    expect(screen.queryByText(/alice\.zcash/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/bob\.zcash/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("••••").length).toBeGreaterThan(0);
+  });
 });

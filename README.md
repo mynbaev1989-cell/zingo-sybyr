@@ -32,7 +32,7 @@ After installing dependencies with `yarn setup`:
 yarn sybyr:verify
 ```
 
-Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, offline sample consistency checks, preload boundary verification, a 23-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **45** Electron main security tests, and **32** Jest suites (**523** tests, including `src/theme/tokens.test.ts` and `src/utils/spoofShield.test.ts`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. The default command excludes native and live checks. Add `--e2e` for offline native checks or `--live` for both. Each requires SES and a matching `src/native.node` addon.
+Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, offline sample consistency checks, preload boundary verification, a 23-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **45** Electron main security tests, and **32** Jest suites (**525** tests, including `src/theme/tokens.test.ts` and `src/utils/spoofShield.test.ts`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. The default command excludes native and live checks. Add `--e2e` for offline native checks or `--live` for both. Each requires SES and a matching `src/native.node` addon.
 
 ### Key engineering artifacts
 
@@ -215,7 +215,7 @@ node scripts/sybyr-e2e.js --live
 # Five attempts per operation via Nym. New data goes to dist-verify/measurements-raw.json.
 node scripts/sybyr-bench.js --nym
 
-# Full repository Jest suite (183 suites, 2,252 tests; includes URI tests that load src/native.node)
+# Full repository Jest suite (183 suites, 2,254 tests; includes URI tests that load src/native.node)
 node scripts/test.js --watchAll=false
 
 # Rust URL guard & lock-discipline tests (--test-threads=1 on Windows)

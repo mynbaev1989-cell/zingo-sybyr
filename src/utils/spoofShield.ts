@@ -25,31 +25,38 @@ const MIN_ADDRESS_LEN = 24;
 const MIN_BODY_LEN = 16;
 const EDGE_CHARS = 5;
 
-const BECH32_PREFIX_RE = /^(utest1|u1|ztestsapling1|zs1|textest1|tex1)/;
+const BECH32_PREFIX_RE = /^(utest1|u1|ztestsapling1|zs1|textest1|tex1)/i;
 const BASE58_PREFIX_RE = /^(t1|t3|tm)/;
 
-type SplitAddress = { prefix: string; body: string };
+type SplitAddress = { prefix: string; body: string; canonical: string };
 
 function splitAddress(address: string): SplitAddress | null {
   const trimmed = address.trim();
   if (trimmed.length < MIN_ADDRESS_LEN) return null;
   const bech32 = BECH32_PREFIX_RE.exec(trimmed);
   if (bech32) {
-    const body = trimmed.slice(bech32[1].length);
-    return body.length >= MIN_BODY_LEN ? { prefix: bech32[1], body } : null;
+    // Bech32/Bech32m (ZIP-316) is case-insensitive; uppercase QR addresses must normalize to lowercase.
+    const lower = trimmed.toLowerCase();
+    const prefix = bech32[1].toLowerCase();
+    const body = lower.slice(prefix.length);
+    return body.length >= MIN_BODY_LEN ? { prefix, body, canonical: lower } : null;
   }
   const base58 = BASE58_PREFIX_RE.exec(trimmed);
   if (base58) {
     const body = trimmed.slice(base58[1].length);
-    return body.length >= MIN_BODY_LEN ? { prefix: base58[1], body } : null;
+    return body.length >= MIN_BODY_LEN ? { prefix: base58[1], body, canonical: trimmed } : null;
   }
   return null;
 }
 
-function isLookalikeAddress(a: SplitAddress, rawA: string, rawB: string): boolean {
-  if (rawA === rawB) return false;
+function canonicalAddress(address: string): string {
+  const trimmed = address.trim();
+  return BECH32_PREFIX_RE.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+}
+
+function isLookalikeAddress(a: SplitAddress, rawB: string): boolean {
   const b = splitAddress(rawB);
-  if (!b || a.prefix !== b.prefix) return false;
+  if (!b || a.canonical === b.canonical || a.prefix !== b.prefix) return false;
   return (
     a.body.slice(0, EDGE_CHARS) === b.body.slice(0, EDGE_CHARS) &&
     a.body.slice(-EDGE_CHARS) === b.body.slice(-EDGE_CHARS)
@@ -64,7 +71,7 @@ export function summarizePriorPayments(
   targetAddress: string,
   transfers: readonly ValueTransferClass[],
 ): PriorPaymentSummary {
-  const target = targetAddress.trim();
+  const target = canonicalAddress(targetAddress);
   if (!target) return { count: 0, lastTime: 0 };
   const seenTxids = new Set<string>();
   let count = 0;
@@ -73,7 +80,8 @@ export function summarizePriorPayments(
     if (
       vt.type !== ValueTransferKindEnum.sent ||
       vt.status === ValueTransferStatusEnum.failed ||
-      vt.address !== target
+      !vt.address ||
+      canonicalAddress(vt.address) !== target
     ) {
       continue;
     }
@@ -107,13 +115,13 @@ export function detectAddressPoisoning(
   // If the target address is already an exact saved contact on this chain,
   // it is a known trusted destination rather than a poisoned lookalike.
   const exactContact = addressBook.some(
-    (entry) => (!entry.chain || entry.chain === chain) && entry.address === target,
+    (entry) => (!entry.chain || entry.chain === chain) && canonicalAddress(entry.address) === parsedTarget.canonical,
   );
   if (exactContact) return null;
 
   for (const entry of addressBook) {
     if (entry.chain && entry.chain !== chain) continue;
-    if (isLookalikeAddress(parsedTarget, target, entry.address)) {
+    if (isLookalikeAddress(parsedTarget, entry.address)) {
       return { address: entry.address, label: entry.label || undefined, source: "contact" };
     }
   }
@@ -126,7 +134,7 @@ export function detectAddressPoisoning(
     ) {
       continue;
     }
-    if (isLookalikeAddress(parsedTarget, target, vt.address)) {
+    if (isLookalikeAddress(parsedTarget, vt.address)) {
       return { address: vt.address, source: "history" };
     }
   }

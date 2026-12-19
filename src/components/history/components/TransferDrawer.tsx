@@ -342,7 +342,7 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
                         : "var(--fg-muted)",
                   }}
                 >
-                  {resolvedNames.get(vt.address)}
+                  {hide(resolvedNames.get(vt.address) ?? "")}
                 </span>
               }
             />
@@ -427,7 +427,7 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
                               : "var(--fg-muted)",
                         }}
                       >
-                        {resolvedNames.get(r.address)}
+                        {hide(resolvedNames.get(r.address) ?? "")}
                       </div>
                     )}
                   </>
