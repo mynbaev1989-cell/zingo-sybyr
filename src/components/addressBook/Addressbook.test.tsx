@@ -81,12 +81,17 @@ describe("AddressBook", () => {
   it("does not query ZNS when Address Book opens with saved aliases", () => {
     const entry = new AddressBookEntryClass(
       "Alice (alice.zcash)",
-      "u1savedaddress000000000000000",
+      "u1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
       ServerChainNameEnum.mainChainName,
       "ZEC",
       "alice.zcash",
     );
-    render(<AddressBook {...baseProps} />, { contextOverrides: { addressBook: [entry] } });
+    render(<AddressBook {...baseProps} />, {
+      contextOverrides: {
+        addressBook: [entry],
+        currentWallet: { chain_name: ServerChainNameEnum.mainChainName } as any,
+      },
+    });
     expect(screen.getByRole("button", { name: /refresh zns contacts/i })).toBeInTheDocument();
     expect(mockResolveImpl).not.toHaveBeenCalled();
   });
@@ -94,17 +99,22 @@ describe("AddressBook", () => {
   it("reviews ZNS address changes before saving them", async () => {
     const entry = new AddressBookEntryClass(
       "Alice (alice.zcash)",
-      "u1savedaddress000000000000000",
+      "u1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
       ServerChainNameEnum.mainChainName,
       "ZEC",
       "alice.zcash",
     );
     mockResolveImpl.mockResolvedValue({ ok: true, address: "u1refreshedaddress0000000000" });
-    render(<AddressBook {...baseProps} />, { contextOverrides: { addressBook: [entry] } });
+    render(<AddressBook {...baseProps} />, {
+      contextOverrides: {
+        addressBook: [entry],
+        currentWallet: { chain_name: ServerChainNameEnum.mainChainName } as any,
+      },
+    });
 
     fireEvent.click(screen.getByRole("button", { name: /refresh zns contacts/i }));
     expect(await screen.findByText(/Review ZNS contact updates/i)).toBeInTheDocument();
-    expect(screen.getByText(/Old: u1savedaddress/)).toBeInTheDocument();
+    expect(screen.getByText(/Old: u1qqqqqq/)).toBeInTheDocument();
     expect(screen.getByText(/New: u1refreshedaddress/)).toBeInTheDocument();
     expect(baseProps.editAddressBookEntry).not.toHaveBeenCalled();
 
