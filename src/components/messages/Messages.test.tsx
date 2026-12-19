@@ -1,8 +1,11 @@
 import React from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { ipcRenderer, native } from "../../electronBridge";
 import { render } from "../../test-utils";
 import {
   AddressBookEntryClass,
+  UnifiedAddressClass,
+  type WalletType,
   ValueTransferClass,
   ValueTransferKindEnum,
   ValueTransferStatusEnum,
@@ -207,5 +210,61 @@ describe("Messages — feed", () => {
       contextOverrides: { messages: [makeVt({ status: ValueTransferStatusEnum.failed, confirmations: 0 })] },
     });
     expect(screen.getByText("Failed")).toBeInTheDocument();
+  });
+});
+
+describe("ZNS messages", () => {
+  const currentWallet = { id: 1, chain_name: ServerChainNameEnum.mainChainName } as WalletType;
+  const messages = [makeVt({ memos: ["sybyr:alice\nLunch"] })];
+  const invoke = ipcRenderer.invoke as jest.Mock;
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("labels a supplied handle and only fills Send after an explicit private lookup", async () => {
+    const setSendTo = jest.fn();
+    invoke
+      .mockResolvedValueOnce({ chain: "main" })
+      .mockResolvedValueOnce({ ok: true, address: "u1dest", route: "nym" });
+    render(<Messages />, { contextOverrides: { currentWallet, messages, setSendTo } });
+    expect(screen.getByText(/Reply-To: alice.zcash · Unverified/)).toBeInTheDocument();
+    expect(screen.getByText("Lunch")).toBeInTheDocument();
+    expect(invoke).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Verify / Reply" }));
+    await waitFor(() => expect(setSendTo).toHaveBeenCalledWith(expect.objectContaining({ address: "u1dest" })));
+    expect(invoke).toHaveBeenLastCalledWith("zns:resolve", "alice", "main");
+    expect(screen.queryByTestId("vt-modal-open")).toBeNull();
+  });
+
+  it("never opens Send after a failed verification", async () => {
+    const setSendTo = jest.fn();
+    invoke.mockRejectedValueOnce(new Error("unavailable"));
+    render(<Messages />, { contextOverrides: { currentWallet, messages, setSendTo } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify / Reply" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify");
+    expect(setSendTo).not.toHaveBeenCalled();
+  });
+
+  it("only looks up sent messages and never treats an outgoing tag as the sender", async () => {
+    const sent = makeVt({ type: ValueTransferKindEnum.sent, address: "u1dest", txid: "out", memos: ["sybyr:bob"] });
+    (native.check_my_address as jest.Mock).mockResolvedValueOnce('{"is_wallet_address":false}');
+    invoke.mockResolvedValueOnce({
+      ok: true,
+      results: {
+        u1dest: { names: [{ name: "tom" }], route: "nym", rttMs: 400 },
+      },
+    });
+    render(<Messages />, {
+      contextOverrides: {
+        currentWallet,
+        messages: [...messages, sent],
+        addressesUnified: [new UnifiedAddressClass(0, 0, "u1own", true, true, false)],
+      },
+    });
+    expect(screen.getAllByRole("button", { name: "Verify / Reply" })).toHaveLength(1);
+    expect(invoke).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Resolve names via Nym" }));
+    expect(await screen.findByText("tom.zcash · via Nym · 0.4s")).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("zns:reverse", ["u1dest"], "main");
   });
 });

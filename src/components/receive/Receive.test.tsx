@@ -1,5 +1,6 @@
 import React from "react";
 import { fireEvent, screen, within } from "@testing-library/react";
+import { ipcRenderer } from "../../electronBridge";
 import { render as baseRender } from "../../test-utils";
 import { AddressBookEntryClass, TransparentAddressClass, UnifiedAddressClass, ServerChainNameEnum } from "../appstate";
 import { AddressScopeEnum } from "../appstate/enums/AddressScopeEnum";
@@ -199,4 +200,24 @@ describe("Receive — swap addresses", () => {
     expect(tab(/unified/i)).toHaveTextContent("Unified2");
     expect(screen.queryByText(/Swap · /)).not.toBeInTheDocument();
   });
+});
+
+it("checks only the selected own UA after opt-in, never on open or for a transparent address", async () => {
+  const invoke = (ipcRenderer.invoke as jest.Mock).mockReset().mockResolvedValueOnce({
+    ok: true,
+    results: { u1two: { names: [{ name: "alma" }], route: "cache", rttMs: 0 } },
+  });
+  render(<Receive />, {
+    contextOverrides: {
+      addressesUnified: [makeUAddr("u1one"), makeUAddr("u1two", 1)],
+      addressesTransparent: [makeTAddr("t1one")],
+    },
+  });
+  expect(invoke).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Check my ZNS name" }));
+  expect(await screen.findByText("alma.zcash · cache")).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("zns:reverse", ["u1two"], "main");
+  fireEvent.click(tab(/transparent/i));
+  expect(screen.queryByText("Check my ZNS name")).toBeNull();
+  expect(invoke).toHaveBeenCalledTimes(1);
 });

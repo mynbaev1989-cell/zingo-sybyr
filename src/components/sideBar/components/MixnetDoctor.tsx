@@ -3,7 +3,8 @@ import { Modal } from "../../ui/Modal";
 import Button from "../../ui/Button";
 import styles from "./Mixnet.module.css";
 import RPC from "../../../rpc/rpc";
-import { native } from "../../../electronBridge";
+import TextField from "../../ui/TextField";
+import { ipcRenderer, native } from "../../../electronBridge";
 import { ContextApp } from "../../../context/ContextAppState";
 import { useCopy } from "../../common/useCopy";
 import {
@@ -48,7 +49,20 @@ export const STEP_CLASS: Record<DoctorStepState, string> = {
   unchecked: styles.muted,
 };
 
+type ZnsProbe = {
+  ok: boolean;
+  endpoint: string;
+  rttMs: number;
+  syncedHeight?: number;
+  viewingKey?: string;
+  error?: string;
+};
+
+type ResolverConfig = { chain: string; customUrl: string | null; viewingKey: string | null };
+
 export type MixnetDoctorHandle = {
+  probe: ZnsProbe | null;
+  clearProbe: () => void;
   run: DoctorRun | null;
   running: boolean;
   verdict: DoctorVerdict | null;
@@ -66,6 +80,7 @@ export function useMixnetDoctor(): MixnetDoctorHandle {
   const [state, setState] = useState<DoctorState | null>(null);
   const [direct, setDirect] = useState<DoctorDirect>(NOT_RUN);
   const [directIndicator, setDirectIndicator] = useState<string>("");
+  const [probe, setProbe] = useState<ZnsProbe | null>(null);
   const [running, setRunning] = useState<boolean>(false);
   const { copy } = useCopy(1500);
   const mounted = useRef<boolean>(true);
@@ -96,7 +111,19 @@ export function useMixnetDoctor(): MixnetDoctorHandle {
 
   // The direct probe leaves from the real IP, so it waits for the button.
   const runDiagnostics = async () => {
+    if (running) return;
     setRunning(true);
+    setProbe(null);
+    const checkZns = async (): Promise<ZnsProbe> => {
+      try {
+        const response: ZnsProbe = await ipcRenderer.invoke("zns:doctorProbe", chainName);
+        if (response) return response;
+      } catch {
+        // Старый preload ещё не поддерживает этот канал.
+      }
+      return { ok: false, endpoint: "", rttMs: 0, error: "unavailable" };
+    };
+    const pendingProbe = checkZns();
     const read = await refresh();
     const start = Date.now();
     let probed: DoctorDirect;
@@ -111,13 +138,18 @@ export function useMixnetDoctor(): MixnetDoctorHandle {
     } catch (e) {
       probed = { kind: "failed", cause: e instanceof Error ? e.message : String(e) };
     }
+    const result = await pendingProbe;
     if (!mounted.current) return;
+    setProbe(result);
     setDirect(probed);
     setDirectIndicator(read ? indicator(read) : state ? indicator(state) : "");
     setRunning(false);
   };
 
-  const forgetDirect = () => setDirect(NOT_RUN);
+  const forgetDirect = () => {
+    setDirect(NOT_RUN);
+    setProbe(null);
+  };
 
   // A direct answer speaks for the state it was taken against. Once the mixnet
   // has moved on, the verdict says what is true now and the probe stays only
@@ -132,7 +164,17 @@ export function useMixnetDoctor(): MixnetDoctorHandle {
     copy(doctorReport(run), "Report copied to clipboard");
   };
 
-  return { run, running, verdict, steps, runDiagnostics, forgetDirect, copyReport };
+  return {
+    run,
+    running,
+    verdict,
+    steps,
+    runDiagnostics,
+    forgetDirect,
+    copyReport,
+    probe,
+    clearProbe: () => setProbe(null),
+  };
 }
 
 export const DoctorTechnicalDetails = ({
@@ -193,3 +235,119 @@ export const DoctorTechnicalDetails = ({
     </Modal>
   );
 };
+
+export function ResolverSettings({ chain, doctor }: { chain: string; doctor: MixnetDoctorHandle }) {
+  const [config, setConfig] = useState<ResolverConfig | null>(null);
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const { probe } = doctor;
+  const key = probe ? probe.viewingKey : config?.viewingKey;
+
+  async function edit() {
+    setError("");
+    setBusy(true);
+    try {
+      const saved: ResolverConfig = await ipcRenderer.invoke("zns:getResolverConfig", chain);
+      if (saved?.chain !== chain) throw new Error();
+      setConfig(saved);
+      setUrl(saved.customUrl ?? "");
+    } catch {
+      setError("Could not read the resolver settings");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save(value: string | null) {
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await ipcRenderer.invoke("zns:setResolverUrl", value, chain);
+      if (!saved?.ok) throw new Error();
+      doctor.clearProbe();
+      setUrl(saved.customUrl ?? "");
+      setConfig({ chain, customUrl: saved.customUrl, viewingKey: null });
+    } catch {
+      setError("Could not save this resolver. Use a public HTTPS host on port 443.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={styles.section}>
+      {probe && (
+        <div className={styles.stepValue} role="status">
+          <span className={probe.ok ? styles.ok : styles.warn}>
+            {probe.ok ? "ZNS POST via Nym" : "ZNS probe failed"} · {probe.rttMs} ms
+            {probe.ok && probe.syncedHeight != null && ` · Synced height ${probe.syncedHeight}`}
+            {!probe.ok && probe.error && ` · ${probe.error}`}
+          </span>
+          <div className={styles.muted}>{probe.endpoint}</div>
+        </div>
+      )}
+      {key && (
+        <details className={styles.stepValue}>
+          <summary>Registry viewing key</summary>
+          <code>{key}</code>
+        </details>
+      )}
+      {!config ? (
+        <div>
+          <Button variant="text" size="small" onClick={edit} busy={busy} disabled={doctor.running}>
+            Custom ZNS resolver
+          </Button>
+        </div>
+      ) : (
+        <>
+          <TextField
+            label="Custom ZNS resolver URL"
+            placeholder="https://resolver.example.org"
+            value={url}
+            disabled={busy || doctor.running}
+            onChange={(event) => {
+              setUrl(event.target.value);
+              setError("");
+            }}
+            help={`Active: ${config.customUrl ?? "Default resolver"}. Only use a resolver you trust. It can change payment destinations.`}
+          />
+          <div className={styles.doctorActions}>
+            <Button
+              variant="secondary"
+              size="small"
+              disabled={!url.trim() || doctor.running || busy || url.trim() === config.customUrl}
+              onClick={() => save(url.trim())}
+            >
+              Save resolver
+            </Button>
+            <Button
+              variant="quiet"
+              size="small"
+              disabled={!config.customUrl || doctor.running || busy}
+              onClick={() => save(null)}
+            >
+              Restore default
+            </Button>
+            <Button
+              variant="text"
+              size="small"
+              disabled={busy}
+              onClick={() => {
+                setConfig(null);
+                setError("");
+              }}
+            >
+              Done
+            </Button>
+          </div>
+        </>
+      )}
+      {error && (
+        <div className={styles.warn} role="alert">
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}

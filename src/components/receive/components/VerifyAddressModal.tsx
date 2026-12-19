@@ -1,4 +1,6 @@
-import React, { useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
+import { ContextApp } from "../../../context/ContextAppState";
+import { resolvePrivateName, routeLabel } from "../../../utils/znsReverse";
 import { CircleCheckIcon, CircleXIcon } from "lucide-react";
 import { native } from "../../../electronBridge";
 import { useI18n } from "../../../i18n/i18n";
@@ -26,18 +28,45 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
   const [error, setError] = useState<string>("");
   const [busy, setBusy] = useState<boolean>(false);
   const address: string = addressOf(input);
+  const isName = !/^zcash:/i.test(input.trim()) && input.includes(".");
+  const { currentWallet } = useContext(ContextApp);
+  const [route, setRoute] = useState("");
+  const generation = useRef<symbol | null>(null);
+  useEffect(
+    () => () => {
+      generation.current = null;
+    },
+    [],
+  );
 
   const verify = async () => {
+    if (busy || !address) return;
+    const request = Symbol();
+    generation.current = request;
     setBusy(true);
+    setRoute("");
     setError("");
     setMine(null);
     try {
-      const answer: { is_wallet_address?: boolean } = JSON.parse(await native.check_my_address(address));
-      setMine(answer.is_wallet_address === true);
+      let target = address;
+      if (isName) {
+        const name = /^([a-z0-9]{1,63})\.zcash$/.exec(input.trim())?.[1];
+        if (!name || !currentWallet) throw new Error("Use a name like alice.zcash");
+        const resolved = await resolvePrivateName(name, currentWallet.chain_name);
+        if (request !== generation.current) return;
+        target = resolved.address;
+        setRoute(routeLabel(resolved.route, resolved.rttMs));
+      }
+      const answer: { is_wallet_address?: boolean } = JSON.parse(await native.check_my_address(target));
+      if (request === generation.current) setMine(answer.is_wallet_address === true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (request === generation.current) {
+        setError(
+          isName ? "Could not verify this .zcash name via Nym" : String(err instanceof Error ? err.message : err),
+        );
+      }
     } finally {
-      setBusy(false);
+      if (request === generation.current) setBusy(false);
     }
   };
 
@@ -60,17 +89,22 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
       <p className={styles.verifySub}>{t("receive.verify-sub")}</p>
       <TextField
         mono
+        placeholder="Address or name.zcash"
         aria-label={t("receive.address")}
         value={input}
         tone={error ? "invalid" : "neutral"}
         help={error || undefined}
         onChange={(e) => {
+          generation.current = null;
+          setBusy(false);
+          setRoute("");
           setInput(e.target.value);
           setMine(null);
           setError("");
         }}
         onKeyDown={(e) => e.key === "Enter" && !!address && !busy && verify()}
       />
+      {route && <p className={styles.verifySub}>{route}</p>}
       {mine !== null && (
         <div className={`${styles.verifyResult} ${mine ? styles.verifyMine : styles.verifyNotMine}`} role="status">
           <Icon icon={mine ? CircleCheckIcon : CircleXIcon} size="sm" />

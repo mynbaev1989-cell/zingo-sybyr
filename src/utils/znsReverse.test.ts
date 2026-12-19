@@ -1,0 +1,86 @@
+import { extractExternalSentUAs, lookupNames, matchesChain, parseSybyrReplyTo, resolvePrivateName } from "./znsReverse";
+import { ipcRenderer } from "../electronBridge";
+
+jest.mock("../electronBridge");
+
+const sent = (address: string) => ({ type: "sent", address });
+
+it("only includes distinct external sent UAs, never own, transparent, malformed or incoming addresses", () => {
+  const transfers = [
+    sent("u1external"),
+    sent("u1external"),
+    sent("utest1second"),
+    sent("utest1mine"),
+    sent("u1owner"),
+    sent("t1secret"),
+    sent("tmine"),
+    sent("zs1private"),
+    sent("u1"),
+    sent("u1bad name"),
+    sent("u1a\n"),
+    { type: "received", address: "u1incoming" },
+    { type: "send-to-self", address: "u1self" },
+    { type: "sent" },
+  ];
+  expect(extractExternalSentUAs(transfers, new Set(["utest1mine", "U1OWNER"]))).toEqual(["u1external", "utest1second"]);
+});
+
+it("rejects other networks", () => {
+  expect(matchesChain("utest1abcd", "main")).toBe(false);
+  expect(matchesChain("u1abcd", "test")).toBe(false);
+  expect(matchesChain("u1abcd", "regtest")).toBe(false);
+});
+
+it("ignores unsolicited results and spoofed names, and never labels cache or clearnet as Nym", async () => {
+  (ipcRenderer.invoke as jest.Mock).mockResolvedValueOnce({
+    ok: true,
+    results: {
+      u1a: { names: [{ name: "alice" }, { name: "аlice" }], route: "cache", rttMs: 0 },
+      u1b: { names: [{ name: "bob" }], route: "clearnet", rttMs: 200 },
+      u1c: { names: [{ name: "carol" }], route: "nym", rttMs: 200 },
+    },
+  });
+  expect(await lookupNames(["u1a", "u1b"], "main")).toEqual(
+    new Map([
+      ["u1a", "alice.zcash · cache"],
+      ["u1b", "bob.zcash · clearnet"],
+    ]),
+  );
+});
+
+it("parses only an exact first line and never normalizes an ambiguous name", () => {
+  expect(parseSybyrReplyTo("sybyr:alice1\r\nhello")).toBe("alice1");
+  expect(parseSybyrReplyTo("sybyr:a")).toBe("a");
+  expect(parseSybyrReplyTo("sybyr:" + "a".repeat(63) + "\ntext")).toBe("a".repeat(63));
+  for (const memo of [
+    "sybyr:",
+    "sybyr:" + "a".repeat(64),
+    "x\nsybyr:alice",
+    "sybyr:Alice",
+    "sybyr:аlice",
+    " sybyr:alice",
+    "sybyr:alice-1",
+    "sybyr:alice.zcash",
+    "sybyr:alice ",
+    "sybyr:b\u2028other",
+  ]) {
+    expect(parseSybyrReplyTo(memo)).toBeNull();
+  }
+});
+
+it("never passes a name to an older resolver without Nym support", async () => {
+  const invoke = (ipcRenderer.invoke as jest.Mock).mockReset().mockRejectedValueOnce(new Error("unsupported"));
+  await expect(resolvePrivateName("alice", "main")).rejects.toThrow();
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledWith("zns:getResolverConfig", "main");
+});
+
+it.each([{ route: "clearnet" }, { address: "utest1wrong" }, { proofVerified: false }, { ok: false }])(
+  "rejects unexpected destinations and routes: %j",
+  async (override) => {
+    (ipcRenderer.invoke as jest.Mock)
+      .mockResolvedValueOnce({ chain: "main" })
+      .mockResolvedValueOnce({ ok: true, route: "nym", address: "u1dest", ...override });
+    await expect(resolvePrivateName("alice", "main")).rejects.toThrow();
+  },
+);
