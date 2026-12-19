@@ -166,13 +166,25 @@ function str(value) {
   return typeof value === "string" ? value : null;
 }
 
+// Contract: unix seconds string or "none". Negative, float, Infinity (JSON 1e999)
+// or megabyte strings from a hostile resolver are dropped, not passed to the UI.
 function expiresAtOf(reg) {
   const v = reg.expires_at;
   if (v === null || v === "none") return "none";
-  return typeof v === "number" || typeof v === "string" ? String(v) : undefined;
+  const s = typeof v === "number" ? String(v) : v;
+  return typeof s === "string" && /^\d{1,12}$/.test(s) ? s : undefined;
 }
 
 const HEX64_RE = /^[0-9a-f]{64}$/i;
+
+// Optional registration metadata: copied only when well-formed.
+function copyRegMeta(target, reg) {
+  if (typeof reg.txid === "string" && HEX64_RE.test(reg.txid)) target.txid = reg.txid;
+  if (Number.isSafeInteger(reg.height) && reg.height >= 0) target.height = reg.height;
+  const expiresAt = expiresAtOf(reg);
+  if (expiresAt) target.expiresAt = expiresAt;
+  return target;
+}
 
 // Offline Merkle check from zcashname-sdk; no network. Absent proof is normal
 // (light.zcash.me omits it today), so it is never an error.
@@ -387,11 +399,7 @@ function createZnsIdentity(deps) {
       if (result.name !== undefined && result.name !== name) {
         return { ok: false, reason: "network", route };
       }
-      const value = { ok: true, address: result.address, route, rttMs, endpoint };
-      if (typeof result.txid === "string") value.txid = result.txid;
-      if (typeof result.height === "number") value.height = result.height;
-      const expiresAt = expiresAtOf(result);
-      if (expiresAt) value.expiresAt = expiresAt;
+      const value = copyRegMeta({ ok: true, address: result.address, route, rttMs, endpoint }, result);
       if (result.proof) {
         try {
           const validShape =
@@ -437,14 +445,7 @@ function createZnsIdentity(deps) {
         const names = result
           .filter((r) => r && typeof r.name === "string" && NAME_RE.test(r.name) && r.address === address)
           .slice(0, 50)
-          .map((r) => {
-            const entry = { name: r.name };
-            if (typeof r.txid === "string") entry.txid = r.txid;
-            if (typeof r.height === "number") entry.height = r.height;
-            const expiresAt = expiresAtOf(r);
-            if (expiresAt) entry.expiresAt = expiresAt;
-            return entry;
-          });
+          .map((r) => copyRegMeta({ name: r.name }, r));
         const value = { names, route, rttMs };
         if (route === "nym" && epoch === resolverEpoch) {
           cacheSet(reverseCache, `${c}:${address}`, { value, expires: now() + REVERSE_TTL_MS }, REVERSE_CACHE_MAX);
@@ -578,7 +579,9 @@ function createZnsIdentity(deps) {
     const epoch = resolverEpoch;
     try {
       const { result, rttMs, endpoint } = await rpc(c, "status", {}, null);
-      if (epoch === resolverEpoch) rememberViewingKey(c, result);
+      // Registry viewing key only from built-in endpoints (like the treasury in
+      // claimInfo): a custom resolver must not plant a key the user then trusts.
+      if (epoch === resolverEpoch && ENDPOINTS[c].includes(endpoint)) rememberViewingKey(c, result);
       const out = { ok: true, endpoint, status: 200, rttMs };
       if (result && typeof result.synced_height === "number") out.syncedHeight = result.synced_height;
       if (viewingKeys[c]) out.viewingKey = viewingKeys[c];

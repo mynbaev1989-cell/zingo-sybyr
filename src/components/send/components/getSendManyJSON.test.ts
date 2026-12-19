@@ -191,3 +191,32 @@ describe("several recipients", () => {
     expect(recipientsToSendManyJSON(state.toaddrs)).toEqual(getSendManyJSON(state));
   });
 });
+
+// ---------------------------------------------------------------------------
+// Memo limit is 512 UTF-8 bytes (Round 2 audit)
+// ---------------------------------------------------------------------------
+describe("memo byte limit", () => {
+  const bytes = (s: string) => new Blob([s]).size;
+
+  it("splits a 300-char Cyrillic memo (600 bytes) so no output exceeds 512 bytes", () => {
+    const memo = "ж".repeat(300);
+    const txs = getSendManyJSON(makePageState({ memo }));
+    expect(txs.length).toBe(2);
+    txs.forEach((tx) => expect(bytes(tx.memo as string)).toBeLessThanOrEqual(512));
+    expect(txs.map((tx) => (tx.memo as string).replace(/^\(\d+\/\d+\)/, "")).join("")).toBe(memo);
+  });
+
+  it("keeps a 256-char Cyrillic memo (512 bytes) in one output", () => {
+    const txs = getSendManyJSON(makePageState({ memo: "ж".repeat(256) }));
+    expect(txs.length).toBe(1);
+  });
+
+  it("splits when the sybyr: Reply-To tag pushes a Cyrillic memo past 512 bytes", () => {
+    const txs = recipientsToSendManyJSON(
+      [{ to: "u1fakeaddress", amount: 1, memo: "ж".repeat(251), memoReplyTo: "" } as ToAddrClass],
+      "sybyr:alice",
+    );
+    expect(txs.length).toBe(2);
+    txs.forEach((tx) => expect(bytes(tx.memo as string)).toBeLessThanOrEqual(512));
+  });
+});
