@@ -464,7 +464,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
             onClick={() => void refreshContacts()}
           >
             <RefreshCwIcon size={15} aria-hidden="true" />
-            {refreshingZns ? "Refreshing ZNS contacts…" : "Refresh ZNS contacts"}
+            {refreshingZns ? "Refreshing ZNS contacts via Nym…" : "Refresh ZNS contacts via Nym"}
           </Button>
 
           <Card className={styles.listCard}>
