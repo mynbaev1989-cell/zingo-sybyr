@@ -19,6 +19,8 @@ type RefreshOptions = {
   resolve?: typeof resolveZnsAlias;
   wait?: (ms: number) => Promise<void>;
   random?: () => number;
+  /** Stops the loop before the next lookup once it returns true (screen closed or wallet switched). */
+  cancelled?: () => boolean;
 };
 
 const waitFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -45,6 +47,7 @@ export async function refreshZnsContacts(
   const resolve = options.resolve ?? resolveZnsAlias;
   const wait = options.wait ?? waitFor;
   const random = options.random ?? Math.random;
+  const cancelled = options.cancelled ?? (() => false);
   const eligible = addressBook.filter(
     (entry) =>
       (entry.swapChain ?? ZEC_SWAP_CHAIN) === ZEC_SWAP_CHAIN &&
@@ -58,8 +61,10 @@ export async function refreshZnsContacts(
   let failed = 0;
 
   for (const entry of shuffled(eligible, random)) {
+    if (cancelled()) break;
     // Uniform integer jitter, inclusive: 150–450 ms.
     await wait(150 + Math.floor(random() * 301));
+    if (cancelled()) break;
     try {
       const result = await resolve(entry.znsAlias!, chain, { fresh: true });
       if (!result.ok) {

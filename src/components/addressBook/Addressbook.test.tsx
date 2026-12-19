@@ -129,6 +129,37 @@ describe("AddressBook", () => {
     );
   });
 
+  it("stops ZNS contact lookups when the screen closes mid-refresh", async () => {
+    const contact = (name: string) =>
+      new AddressBookEntryClass(
+        `${name} (${name}.zcash)`,
+        "u1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        ServerChainNameEnum.mainChainName,
+        "ZEC",
+        `${name}.zcash`,
+      );
+    let release: () => void = () => undefined;
+    mockResolveImpl = jest.fn(
+      () =>
+        new Promise((done) => {
+          release = () => done({ ok: false, reason: "not-found" });
+        }),
+    );
+    const { unmount } = render(<AddressBook {...baseProps} />, {
+      contextOverrides: {
+        addressBook: [contact("alice"), contact("bob"), contact("carol")],
+        currentWallet: { chain_name: ServerChainNameEnum.mainChainName } as any,
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /refresh zns contacts/i }));
+    await waitFor(() => expect(mockResolveImpl).toHaveBeenCalledTimes(1));
+    unmount();
+    release();
+    // Longer than the 450 ms upper jitter bound: an uncancelled loop would look up the next contact.
+    await new Promise((r) => setTimeout(r, 700));
+    expect(mockResolveImpl).toHaveBeenCalledTimes(1);
+  });
+
   it("renders the 'Address Book' heading", () => {
     render(<AddressBook {...baseProps} />);
     expect(screen.getByText("Address Book")).toBeInTheDocument();

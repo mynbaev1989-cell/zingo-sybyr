@@ -78,4 +78,19 @@ describe("refreshZnsContacts", () => {
     });
     expect(result).toEqual({ updates: [], unchanged: 0, notFound: 1, failed: 1 });
   });
+  it("stops before the next lookup once cancelled", async () => {
+    let stop = false;
+    const resolve = jest.fn(async () => {
+      stop = true;
+      return { ok: false as const, reason: "not-found" as const };
+    });
+    const result = await refreshZnsContacts([make("a", "a.zcash"), make("b", "b.zcash"), make("c", "c.zcash")], chain, {
+      resolve: resolve as any,
+      wait: async () => undefined,
+      random: () => 0,
+      cancelled: () => stop,
+    });
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(result.notFound).toBe(1);
+  });
 });

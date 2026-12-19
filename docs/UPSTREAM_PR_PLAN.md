@@ -44,5 +44,5 @@ Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingo
 
 * **Findings:** `F-04`, `F-08`
 * **Recommended upstream fixes:**
-  1. Validate `proof.index` (safe non-negative integer), `proof.root` / `proof.path` (strict 64-char hex), and caller-expected `name` inside `ZNS.verifyProof()` (`zcashname-sdk@0.12.0`).
+  1. Apply the full patch in [`docs/ZCASHNAME_SDK_ADVISORY.md`](ZCASHNAME_SDK_ADVISORY.md) (`ZNS-01`–`ZNS-07`): bind `verifyProof()` to the queried name, reject out-of-bounds `proof.index` (`index >> path.length !== 0`), enforce strict 64-char hex on `root`/`path`, decode UAs with `bech32m.decode(address, 1023)`, and catch invalid base64 in `verifyEd25519`.
   2. Include Merkle `proof` objects in live `main.zcashnames.com` and `light.zcash.me` responses when `with_proof: true` is requested so wallets can verify registrations trustlessly offline.

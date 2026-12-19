@@ -425,7 +425,9 @@ const AddressBook: React.FC<AddressBookProps> = ({
     const gen = ++refreshGenRef.current;
     setRefreshingZns(true);
     try {
-      const result = await refreshZnsContacts(refreshableZnsContacts, currentChain);
+      const result = await refreshZnsContacts(refreshableZnsContacts, currentChain, {
+        cancelled: () => refreshGenRef.current !== gen,
+      });
       if (refreshGenRef.current !== gen) return;
       setZnsRefreshReview(result);
     } finally {

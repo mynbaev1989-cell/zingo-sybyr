@@ -30,7 +30,7 @@ After installing dependencies with `yarn setup`:
 yarn sybyr:verify
 ```
 
-Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, preload boundary verification, a 21-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **41** Electron main security tests, and **31** Jest suites (**507** tests, including `src/theme/tokens.test.ts`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. Live Nym 4.0 checks (`node scripts/sybyr-e2e.js --live`) require the compiled `src/native.node` addon.
+Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, preload boundary verification, a 21-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **41** Electron main security tests, and **31** Jest suites (**509** tests, including `src/theme/tokens.test.ts`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. Live Nym 4.0 checks (`node scripts/sybyr-e2e.js --live`) require the compiled `src/native.node` addon.
 
 ### Key engineering artifacts
 
@@ -41,6 +41,7 @@ Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic 
 | [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md) & [`measurements-raw.json`](docs/measurements-raw.json) | Live `N = 5` direct vs in-process Nym 4.0 latency samples (`5/5` pass, `clearnetCallsObserved = 0`) |
 | [`docs/SYBYR_CONTRACTS.md`](docs/SYBYR_CONTRACTS.md) | Frozen Rust, Neon, IPC, and UI contracts |
 | [`docs/UPSTREAM_PR_PLAN.md`](docs/UPSTREAM_PR_PLAN.md) | 4 independent upstream PRs for `zingolib` and `zingo-pc`, plus SDK fixes for `zcashname-sdk` |
+| [`docs/ZCASHNAME_SDK_ADVISORY.md`](docs/ZCASHNAME_SDK_ADVISORY.md) | Reproducible security advisory (`ZNS-01` to `ZNS-07`), offline Node PoC, and proposed patch for `zcashname-sdk@0.12.0` |
 | **Upstream diffs** | [`zingolabs/zingo-pc:70630d68...dev`](https://github.com/zingolabs/zingo-pc/compare/70630d68...mynbaev1989-cell:zingo-sybyr:dev) · [`zingolabs/zingolib:c50a0bdf...feat/mixnet-post`](https://github.com/zingolabs/zingolib/compare/c50a0bdf1c393eca7a7b9431d723c273582206e2...mynbaev1989-cell:zingolib:feat/mixnet-post) |
 
 ---
@@ -207,7 +208,7 @@ node scripts/sybyr-e2e.js --live
 # Multi-run (N=5) Nym 4.0 latency measurements -> docs/MEASUREMENTS.md + docs/measurements-raw.json
 node scripts/sybyr-bench.js --nym
 
-# Full repository Jest suite (182 suites, 2,235 tests)
+# Full repository Jest suite (182 suites, 2,237 tests)
 node scripts/test.js --watchAll=false
 
 # Rust URL guard & lock-discipline tests (--test-threads=1 on Windows)
