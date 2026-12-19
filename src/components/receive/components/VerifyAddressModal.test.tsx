@@ -10,7 +10,7 @@ const { native, ipcRenderer } = require("../../../electronBridge");
 
 const typeAndVerify = (value: string) => {
   fireEvent.change(screen.getByRole("textbox", { name: "Address" }), { target: { value } });
-  fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+  fireEvent.click(screen.getByRole("button", { name: /verify(?: via nym)?/i }));
 };
 
 beforeEach(() => {
@@ -61,6 +61,7 @@ it("checks a resolved name against the native wallet keys", async () => {
   showNameCheck();
   expect(ipcRenderer.invoke).not.toHaveBeenCalled();
   typeAndVerify("alma.zcash");
+  expect(screen.getByRole("button", { name: "Verify via Nym" })).toBeInTheDocument();
   expect(await screen.findByText(/^This address belongs to this wallet/)).toBeInTheDocument();
   expect(ipcRenderer.invoke).toHaveBeenLastCalledWith("zns:resolve", "alma", "test");
   expect(native.check_my_address).toHaveBeenCalledWith("utest1mine");
