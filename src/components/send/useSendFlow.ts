@@ -247,6 +247,7 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
   const canReview: boolean = canSend && !mixnetView.sendBlocked;
 
   const recheckGenRef = useRef<number>(0);
+  const recheckAbortRef = useRef<AbortController | null>(null);
   const recheckSnapRef = useRef<{ walletId: number | undefined; chain: ServerChainNameEnum; key: string }>({
     walletId: currentWallet?.id,
     chain: serverChainName,
@@ -259,12 +260,16 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
   };
   useEffect(() => {
     recheckGenRef.current += 1;
+    recheckAbortRef.current?.abort();
+    recheckAbortRef.current = null;
     setCheckingNames(false);
     setModalIsOpen(false);
     setZnsChecks({});
     setGoneNames([]);
     return () => {
       recheckGenRef.current += 1;
+      recheckAbortRef.current?.abort();
+      recheckAbortRef.current = null;
     };
   }, [currentWallet?.id, serverChainName]);
 
@@ -273,12 +278,18 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
   // and the confirmation says it did; a name nobody holds any more stops it.
   const openModal = async () => {
     const gen = ++recheckGenRef.current;
+    recheckAbortRef.current?.abort();
+    const controller = new AbortController();
+    recheckAbortRef.current = controller;
     const snap = recheckSnapRef.current;
     setCheckingNames(true);
     let result: Awaited<ReturnType<typeof recheckZnsContacts>>;
     try {
-      result = await recheckZnsContacts(rows, addressBook, serverChainName);
+      result = await recheckZnsContacts(rows, addressBook, serverChainName, undefined, undefined, {
+        signal: controller.signal,
+      });
     } finally {
+      if (recheckAbortRef.current === controller) recheckAbortRef.current = null;
       if (recheckGenRef.current === gen) setCheckingNames(false);
     }
     if (

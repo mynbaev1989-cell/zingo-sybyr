@@ -170,4 +170,63 @@ describe("recheckZnsContacts", () => {
     expect(seen.sort()).toEqual(["alice.zcash", "bob.zcash", "carol.zcash"]);
     expect(delays).toEqual([250, 250]);
   });
+
+  it("launches jittered batch lookups concurrently instead of serializing timeouts, and cancels cleanly on abort", async () => {
+    // 1. Concurrent launch: even while earlier lookups are still pending, later lookups start after jitter.
+    const resolvers: Array<() => void> = [];
+    let active = 0;
+    let maxActive = 0;
+    const slowResolve = jest.fn(
+      (alias: string) =>
+        new Promise<{ ok: true; address: string; route: "nym" }>((done) => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          resolvers.push(() => {
+            active -= 1;
+            done({ ok: true, address: `u1${alias.split(".")[0]}`, route: "nym" });
+          });
+        }),
+    );
+
+    const run = recheckZnsContacts(
+      [row("u1alice", "alice.zcash"), row("u1bob", "bob.zcash"), row("u1carol", "carol.zcash")],
+      [],
+      MAIN,
+      slowResolve,
+      5000,
+      { jitterMs: () => 5, sleep: () => Promise.resolve() },
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(maxActive).toBe(3);
+    resolvers.forEach((finish) => finish());
+    const batch = await run;
+    expect(batch).toEqual({ checks: {}, moved: [], gone: [] });
+
+    // 2. Abort cancellation: stops launching remaining jittered lookups after wallet switch/unmount.
+    const controller = new AbortController();
+    const called: string[] = [];
+    const resolveWithAbort = jest.fn(async (alias: string) => {
+      called.push(alias);
+      return new Promise<never>(() => undefined);
+    });
+    const aborted = await recheckZnsContacts(
+      [row("u1alice", "alice.zcash"), row("u1bob", "bob.zcash"), row("u1carol", "carol.zcash")],
+      [],
+      MAIN,
+      resolveWithAbort,
+      5000,
+      {
+        jitterMs: () => 50,
+        sleep: async () => {
+          controller.abort();
+        },
+        signal: controller.signal,
+      },
+    );
+    expect(called).toHaveLength(1);
+    expect(Object.keys(aborted.checks)).toHaveLength(3);
+  });
 });

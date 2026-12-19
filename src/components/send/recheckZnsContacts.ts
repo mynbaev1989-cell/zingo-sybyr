@@ -12,11 +12,27 @@ const BATCH_JITTER_MAX_MS = 450;
 const defaultBatchJitter = (): number =>
   BATCH_JITTER_MIN_MS + Math.floor(Math.random() * (BATCH_JITTER_MAX_MS - BATCH_JITTER_MIN_MS + 1));
 
-const defaultSleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((done) => {
+    if (signal?.aborted) {
+      done();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(id);
+      done();
+    };
+    const id = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      done();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
 export type RecheckOptions = {
   jitterMs?: () => number;
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  signal?: AbortSignal;
 };
 
 /** What the lookup right before a payment found for one recipient. */
@@ -92,17 +108,28 @@ export const recheckZnsContacts = async (
   }
   const jitterMs = options.jitterMs ?? defaultBatchJitter;
   const sleep = options.sleep ?? defaultSleep;
+  const { signal } = options;
 
   const answers = new Map<string, ZnsResolveResult | null>();
-  for (let i = 0; i < uniqueAliases.length; i += 1) {
-    if (i > 0) {
-      const wait = jitterMs();
-      if (wait > 0) await sleep(wait);
-    }
-    const alias = uniqueAliases[i];
+  const pending: Promise<void>[] = [];
+
+  const lookupOne = async (alias: string): Promise<void> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
     const timeout = new Promise<null>((done) => {
-      timer = setTimeout(() => done(null), timeoutMs);
+      if (signal?.aborted) {
+        done(null);
+        return;
+      }
+      onAbort = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        done(null);
+      };
+      timer = setTimeout(() => {
+        if (onAbort) signal?.removeEventListener("abort", onAbort);
+        done(null);
+      }, timeoutMs);
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
     try {
       answers.set(alias, await Promise.race([resolve(alias, chain), timeout]));
@@ -110,8 +137,20 @@ export const recheckZnsContacts = async (
       answers.set(alias, null);
     } finally {
       if (timer !== undefined) clearTimeout(timer);
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
     }
+  };
+
+  for (let i = 0; i < uniqueAliases.length; i += 1) {
+    if (signal?.aborted) break;
+    if (i > 0) {
+      const wait = jitterMs();
+      if (wait > 0) await sleep(wait, signal);
+      if (signal?.aborted) break;
+    }
+    pending.push(lookupOne(uniqueAliases[i]));
   }
+  await Promise.all(pending);
 
   const result: ZnsRecheckType = { checks: {}, moved: [], gone: [] };
   for (const { toaddr, contact, alias } of targets) {
