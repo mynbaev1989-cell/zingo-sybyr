@@ -30,7 +30,7 @@ After installing dependencies with `yarn setup`:
 yarn sybyr:verify
 ```
 
-Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, preload boundary verification, a 21-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **38** Electron main security tests, and **31** Jest suites (**500** tests, including `src/theme/tokens.test.ts`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. Live Nym 4.0 checks (`node scripts/sybyr-e2e.js --live`) require the compiled `src/native.node` addon.
+Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, preload boundary verification, a 21-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **38** Electron main security tests, and **31** Jest suites (**501** tests, including `src/theme/tokens.test.ts`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. Live Nym 4.0 checks (`node scripts/sybyr-e2e.js --live`) require the compiled `src/native.node` addon.
 
 ### Key engineering artifacts
 
@@ -207,11 +207,12 @@ node scripts/sybyr-e2e.js --live
 # Multi-run (N=5) Nym 4.0 latency measurements -> docs/MEASUREMENTS.md + docs/measurements-raw.json
 node scripts/sybyr-bench.js --nym
 
-# Full repository Jest suite (182 suites, 2,226 tests)
+# Full repository Jest suite (182 suites, 2,227 tests)
 node scripts/test.js --watchAll=false
 
 # Rust URL guard & lock-discipline tests (--test-threads=1 on Windows)
 cargo test --release --manifest-path native/Cargo.toml zns_guard_tests -- --test-threads=1
+cargo test --release --manifest-path native/Cargo.toml mixnet -- --test-threads=1
 
 # Package reproducible release bundle + SHA-256 checksum
 node scripts/pack-verification.js

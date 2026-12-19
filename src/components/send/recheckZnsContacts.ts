@@ -1,6 +1,7 @@
 import { AddressBookEntryClass, ServerChainNameEnum, ToAddrClass } from "../appstate";
 import { isSameZnsAlias, resolveZnsAlias } from "../../utils/zns";
 import type { ZnsResolveResult } from "../../utils/zns";
+import { matchesChain } from "../../utils/znsReverse";
 
 /** How long the lookup of one name may hold up opening the confirmation. */
 const RECHECK_TIMEOUT_MS = 8000;
@@ -58,11 +59,16 @@ export const recheckZnsContacts = async (
   const answers = new Map<string, ZnsResolveResult | null>();
   await Promise.all(
     [...new Set(contacts.map(({ contact }) => contact.znsAlias as string))].map(async (alias) => {
-      const timeout = new Promise<null>((done) => setTimeout(() => done(null), timeoutMs));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<null>((done) => {
+        timer = setTimeout(() => done(null), timeoutMs);
+      });
       try {
         answers.set(alias, await Promise.race([resolve(alias, chain), timeout]));
       } catch {
         answers.set(alias, null);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
       }
     }),
   );
@@ -71,12 +77,12 @@ export const recheckZnsContacts = async (
   for (const { toaddr, contact } of contacts) {
     const alias = contact.znsAlias as string;
     const answer = answers.get(alias);
-    if (answer?.ok) {
+    if (answer?.ok && answer.route !== "clearnet" && matchesChain(answer.address, chain)) {
       if (answer.address !== contact.address) {
         result.checks[toaddr.id] = { kind: "changed", alias, previous: contact.address };
       }
       if (answer.address !== toaddr.to) result.moved.push({ id: toaddr.id, alias, address: answer.address });
-    } else if (answer?.reason === "not-found") {
+    } else if (answer && !answer.ok && answer.reason === "not-found") {
       if (!result.gone.includes(alias)) result.gone.push(alias);
     } else {
       result.checks[toaddr.id] = { kind: "unchecked", alias };

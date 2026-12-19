@@ -40,6 +40,6 @@ Measured automatically via `node scripts/sybyr-bench.js --nym` on **2026-12-19T1
 * **Observed in this benchmark run:** `clearnetCallsObserved = 0` across all 5-run Nym 4.0 benchmarks (throwing `clearnetFetch` spy attached).
 * **Instrumentation boundary:** During the tested ZNS workflows, our JavaScript instrumentation observed `0` calls to `globalThis.fetch` and the injected clearnet transport; inside Rust, `zl-netutils::NetworkAccess` refuses all `GET`/`POST` requests with `HttpGetError::SenderExposed` when Nym is off (verified by `uplink::tests::mixnet_off_refuses_every_get_and_post`). Independent OS-level packet capture remains external verification.
 * **Reproducible verification commands (run directly rather than reading static status text):**
-  * `yarn sybyr:verify`: vector SHA-256 + production conformance, preload boundary, zero renderer `fetch()`, LavaMoat upstream SHA-256 check, `eslint:main`, 38 Electron main security tests, and 31 Jest suites.
+  * `yarn sybyr:verify`: vector SHA-256 + production conformance, preload boundary, zero renderer `fetch()`, LavaMoat upstream SHA-256 check, `lint:main`, 38 Electron main security tests, and 31 Jest suites.
   * `node scripts/sybyr-e2e.js --live`: live Nym 4.0 E2E (requires active SES `lockdown` and Track 1 native exports).
-  * `LAVAMOAT_GENERATE_POLICY=1 node scripts/build.js && git diff --exit-code lavamoat/webpack/policy.json`: production LavaMoat 0-diff build check.
+  * `LAVAMOAT_GENERATE_POLICY=1 yarn script:build && git diff --exit-code lavamoat/webpack/policy.json`: production LavaMoat 0-diff build check.

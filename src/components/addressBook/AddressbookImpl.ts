@@ -31,11 +31,18 @@ export default class AddressbookImpl {
     return fileName;
   }
 
-  // Write the address book to disk
-  static async writeAddressBook(ab: AddressBookEntryClass[]): Promise<void> {
-    const fileName: string = await this.getFileName();
+  private static writeQueue: Promise<void> = Promise.resolve();
 
-    await fs.promises.writeFile(fileName, JSON.stringify(ab));
+  // Write the address book to disk (serialized so batch ZNS refreshes never race on AddressBook.json)
+  static writeAddressBook(ab: AddressBookEntryClass[]): Promise<void> {
+    const payload = JSON.stringify(ab);
+    const run = async () => {
+      const fileName: string = await this.getFileName();
+      await fs.promises.writeFile(fileName, payload);
+    };
+    const next = this.writeQueue.then(run, run);
+    this.writeQueue = next.catch(() => {});
+    return next;
   }
 
   // `swapChain` defaults to ZEC so the Address Book screen, which only ever

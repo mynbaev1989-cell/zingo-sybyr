@@ -74,4 +74,23 @@ describe("recheckZnsContacts", () => {
     await recheckZnsContacts([row("u1old"), row("u1old")], [pepe], MAIN, resolve);
     expect(resolve).toHaveBeenCalledTimes(1);
   });
+
+  it("treats clearnet or wrong-chain recheck responses as unchecked instead of moving the recipient", async () => {
+    const toaddr = row("u1old");
+    const clearnet = await recheckZnsContacts([toaddr], [pepe], MAIN, async () => ({
+      ok: true,
+      address: "u1new",
+      route: "clearnet",
+    }));
+    expect(clearnet.moved).toEqual([]);
+    expect(clearnet.checks[toaddr.id]).toEqual({ kind: "unchecked", alias: "pepe.zec" });
+
+    const wrongChain = await recheckZnsContacts([toaddr], [pepe], MAIN, async () => ({
+      ok: true,
+      address: "utest1wrong",
+      route: "nym",
+    }));
+    expect(wrongChain.moved).toEqual([]);
+    expect(wrongChain.checks[toaddr.id]).toEqual({ kind: "unchecked", alias: "pepe.zec" });
+  });
 });

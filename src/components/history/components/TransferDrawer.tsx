@@ -328,7 +328,24 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
             />
           )}
           {sent && !recipients && vt.address && resolvedNames?.has(vt.address) && (
-            <DetailRow label="Zcash names" stack value={resolvedNames.get(vt.address)} />
+            <DetailRow
+              label="Zcash names"
+              stack
+              value={
+                <span
+                  style={{
+                    overflowWrap: "anywhere",
+                    color: resolvedNames.get(vt.address)?.includes("clearnet")
+                      ? "var(--fg-warning)"
+                      : resolvedNames.get(vt.address)?.includes("via Nym")
+                        ? "var(--fg-nym)"
+                        : "var(--fg-muted)",
+                  }}
+                >
+                  {resolvedNames.get(vt.address)}
+                </span>
+              }
+            />
           )}
           {(poolsFrom.length > 0 || poolsTo.length > 0) && (
             <DetailRow

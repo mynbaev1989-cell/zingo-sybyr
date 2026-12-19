@@ -22,7 +22,7 @@ Built on pinned `zingolabs/zingolib` rev `c50a0bdf1c393eca7a7b9431d723c273582206
    * All three new ZNS Neon methods (`mixnet_post`, `mixnet_fetch_bytes`, `set_zns_custom_host`) clone `NetworkAccess` under a brief `LIGHTCLIENT` read guard and release the guard BEFORE `RT.block_on(...)`.
    * Rust URL/host guard requires `https:`, port absent or `443`, no userinfo, no IP literals / `localhost` / `.local`, and exact allowlists: `mixnet_post` allows `main.zcashnames.com`, `light.zcash.me`, `zcash.me`, or registered `custom_zns_host`; `mixnet_fetch_bytes` allows `zcash.me`, `*.zcash.me`, or `*.supabase.co`.
    * None of the three native methods is exposed in `public/preload.js`.
-5. **Pinning:** All five `zingolib` crates in `native/Cargo.toml` and `native/Cargo.lock` pin exact 40-char rev `96cf8075bb110c2f44d59533f4b17581b6f6f8d8` from `mynbaev1989-cell/zingolib`.
+5. **Pinning:** All three direct `zingolib` crates in `native/Cargo.toml` (resolving all five workspace crates in `native/Cargo.lock`) pin exact 40-char rev `96cf8075bb110c2f44d59533f4b17581b6f6f8d8` from `mynbaev1989-cell/zingolib`.
 
 ## 3. Layer 2: Electron Main IPC Contract
 
@@ -72,7 +72,7 @@ export type ZnsProfileResult =
 ```
 
 ### IPC Channels (`public/preload.js` `ALLOWED_INVOKE`)
-* `"zns:resolve"` `(name, chain, opts?: { allowClearnet?: boolean })`: fail-closed Nym 4.0 by default; Mainnet failover `main.zcashnames.com` <-> `light.zcash.me/zns-mainnet`; 5-min RAM cache (Nym answers only); opportunistic `verifyProof()`.
+* `"zns:resolve"` `(name, chain, opts?: { allowClearnet?: boolean; fresh?: boolean })`: fail-closed Nym 4.0 by default; Mainnet failover `main.zcashnames.com` <-> `light.zcash.me/zns-mainnet`; 5-min RAM cache (Nym answers only, bypassed when `fresh: true`); opportunistic strict `verifyProof()`.
 * `"zns:reverse"` `(addresses: string[], chain, opts?: { allowClearnet?: boolean })`: max 20 UAs/call; Fisher-Yates shuffle + 150 to 450 ms random jitter; 10-min RAM-only TTL cache; fail-closed Nym 4.0 by default.
 * `"zns:profile"` `(name, chain, opts?: { znsAddress?: string; allowClearnet?: boolean })`: Mainnet only; fetches `profile_image_url` over Nym via `mixnet_fetch_bytes`, validates PNG (`89 50 4E 47`) / JPEG (`FF D8 FF`) / WebP (`RIFF..WEBP`) magic bytes `<= 256 KiB`, rejects SVG and redirects, never fetches avatars over clearnet.
 * `"zns:claimInfo"` `(name, term, address, chain, opts?: { zecUsdPrice?: number; allowClearnet?: boolean })`: fetches `status` (`treasury_address`) strictly from built-in endpoints (`builtInOnly = true`) so a custom resolver cannot redirect claim payments; checks availability, applies integer-cents +2% buffer, enforces memo `<= 512` UTF-8 bytes.
@@ -88,10 +88,10 @@ export type ZnsProfileResult =
 
 | Layer | Key Modules | Automated Verification |
 |---|---|---|
-| **Rust & Electron Main** | `mynbaev1989-cell/zingolib:feat/mixnet-post`, `native/src/lib.rs`, `native/src/lock_discipline_tests.rs`, `public/znsIdentity.js`, `public/znsIdentity.test.js`, `public/electron.js`, `public/preload.js` | `cargo test` (`zl-netutils` + `native`), `node public/znsIdentity.test.js` (28 tests), `eslint` (`config/eslint-main.json`), `scripts/sybyr-e2e.js` |
+| **Rust & Electron Main** | `mynbaev1989-cell/zingolib:feat/mixnet-post`, `native/src/lib.rs`, `native/src/lock_discipline_tests.rs`, `public/znsIdentity.js`, `public/znsIdentity.test.js`, `public/electron.js`, `public/preload.js` | `cargo test` (`zl-netutils` + `native`), `node public/znsIdentity.test.js` (38 tests), `yarn lint:main`, `scripts/sybyr-e2e.js` |
 | **Send, Profile & Contacts** | `src/utils/zns.ts`, `NameResult.tsx`, `ZnsProfileCard.tsx`, `SendConfirmModal.tsx`, `ToAddrBox.tsx`, `getSendManyJSON.ts`, `QuickPanels.tsx`, `Addressbook.tsx`, `refreshZnsContacts.ts` | Jest suites (`zns`, `NameResult`, `ZnsProfileCard`, `SendConfirmModal`, `Addressbook`, `refreshZnsContacts`, `getSendManyJSON`, `DashboardExtras`) |
 | **History, Messages, Receive, Doctor & Claim** | `src/utils/znsReverse.ts`, `History.tsx`, `TransferDrawer.tsx`, `Messages.tsx`, `MessageCard.tsx`, `Receive.tsx`, `VerifyAddressModal.tsx`, `MixnetDoctor.tsx`, `MixnetModal.tsx`, `ClaimZnsModal.tsx`, `WalletSwitcher.tsx` | Jest suites (`znsReverse`, `History`, `TransferDrawer`, `Messages`, `Receive`, `VerifyAddressModal`, `MixnetDoctor`, `ClaimZnsModal`) |
-| **Verification, Vectors & Evidence** | `scripts/sybyr-verify.js`, `scripts/sybyr-e2e.js`, `scripts/sybyr-bench.js`, `scripts/pack-verification.js`, `vectors/sybyr-vectors.json`, `vectors/SHA256SUMS`, `src/utils/sybyrVectors.test.ts`, `.github/workflows/sybyr-ci.yml`, `FINDINGS.md`, `docs/THREAT_MODEL.md`, `docs/MEASUREMENTS.md` | `yarn sybyr:verify` (31 Sybyr Jest suites including `tokens.test.ts` and `sybyrVectors.test.ts`, LavaMoat upstream SHA-256 check, 28 main tests, production vector conformance) + GitHub Actions CI |
+| **Verification, Vectors & Evidence** | `scripts/sybyr-verify.js`, `scripts/sybyr-e2e.js`, `scripts/sybyr-bench.js`, `scripts/pack-verification.js`, `vectors/sybyr-vectors.json`, `vectors/SHA256SUMS`, `src/utils/sybyrVectors.test.ts`, `.github/workflows/sybyr-ci.yml`, `FINDINGS.md`, `docs/THREAT_MODEL.md`, `docs/MEASUREMENTS.md`, `docs/UPSTREAM_PR_PLAN.md` | `yarn sybyr:verify` (31 Sybyr Jest suites / 500+ tests including `tokens.test.ts` and `sybyrVectors.test.ts`, LavaMoat upstream SHA-256 check, 38 main tests, production vector conformance) + GitHub Actions CI |
 
 ## 5. Privacy & Design Invariants
 1. **Zero passive-screen network leaks:** Opening `History`, `Messages`, `Receive`, `Addressbook`, or `MixnetDoctor` fires 0 network calls until explicit user action.

@@ -255,7 +255,7 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
   recheckSnapRef.current = {
     walletId: currentWallet?.id,
     chain: serverChainName,
-    key: JSON.stringify(rows.map((r: ToAddrClass) => [r.id, r.to, r.amount, r.znsAlias])),
+    key: JSON.stringify(rows.map((r: ToAddrClass) => [r.id, r.to, r.amount, r.znsAlias, r.memo, r.memoReplyTo])),
   };
   useEffect(() => {
     recheckGenRef.current += 1;
