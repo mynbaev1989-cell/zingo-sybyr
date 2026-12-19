@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/sybyr-hero.svg" width="100%" alt="Zingo Sybyr: Pay .zcash names inside Zingo PC over in-process Nym 4.0 with zero clearnet leaks">
+  <img src="docs/assets/sybyr-hero.svg" width="100%" alt="Zingo Sybyr: Pay .zcash names inside Zingo PC over in-process Nym 4.0 with no silent clearnet fallback">
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@ After installing dependencies with `yarn setup`:
 yarn sybyr:verify
 ```
 
-Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, offline sample consistency checks, preload boundary verification, a 23-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **45** Electron main security tests, and **32** Jest suites (**522** tests, including `src/theme/tokens.test.ts` and `src/utils/spoofShield.test.ts`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. The default command excludes native and live checks. Add `--e2e` for offline native checks or `--live` for both. Each requires SES and a matching `src/native.node` addon.
+Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, offline sample consistency checks, preload boundary verification, a 23-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **45** Electron main security tests, and **32** Jest suites (**523** tests, including `src/theme/tokens.test.ts` and `src/utils/spoofShield.test.ts`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. The default command excludes native and live checks. Add `--e2e` for offline native checks or `--live` for both. Each requires SES and a matching `src/native.node` addon.
 
 ### Key engineering artifacts
 
@@ -135,7 +135,7 @@ In upstream Zingo PC (`70630d68`), the embedded mixnet from PR #531 handled broa
 | **Zcash.me profiles and avatars** | User IP address (`*.supabase.co` is never contacted by the renderer) | Profile JSON and avatar bytes are fetched inside Rust over Nym; the renderer receives only a validated `data:` URI |
 | **Shielded claims** | The wallet checks availability and treasury at built-in endpoints and builds the memo locally. A shielded payment hides its amount and memo from public readers. | The treasury and relevant viewing-key holders can read the memo. Registration publicly binds the chosen UA to the name. |
 | **Reply-To** | The optional tag travels in a shielded memo. | The recipient and relevant viewing-key holders can read it. A lookup discloses the name to the resolver and cannot authenticate the sender. |
-| **Clearnet fail-closed default** | No silent downgrade when Nym is off (`HttpGetError::SenderExposed`) | All renderer UI flows are strictly Nym-only fail-closed; the Electron IPC contract supports explicit per-call `allowClearnet: true` (never cached), and UI highlights `clearnet` with warning styling if ever returned |
+| **Clearnet fail-closed default** | No silent downgrade when Nym is off (`HttpGetError::SenderExposed`) | All Sybyr directory lookups are strictly Nym-only fail-closed; the Electron IPC contract supports explicit per-call `allowClearnet: true` (never cached), and UI highlights `clearnet` with warning styling if ever returned |
 
 ### Trust boundary
 
@@ -215,7 +215,7 @@ node scripts/sybyr-e2e.js --live
 # Five attempts per operation via Nym. New data goes to dist-verify/measurements-raw.json.
 node scripts/sybyr-bench.js --nym
 
-# Full repository Jest suite (183 suites, 2,250 tests; includes URI tests that load src/native.node)
+# Full repository Jest suite (183 suites, 2,252 tests; includes URI tests that load src/native.node)
 node scripts/test.js --watchAll=false
 
 # Rust URL guard & lock-discipline tests (--test-threads=1 on Windows)

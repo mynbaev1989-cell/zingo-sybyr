@@ -20,6 +20,7 @@ type ContactPickerProps = {
   modalIsOpen: boolean;
   closeModal: () => void;
   onSelect: (address: string) => void;
+  onSelectContact?: (contact: AddressBookEntryClass) => void;
 };
 
 /**
@@ -28,7 +29,14 @@ type ContactPickerProps = {
  * The empty state says which chain came up empty: a full address book of Zcash
  * contacts opened for Bitcoin would otherwise read as a fault.
  */
-const ContactPicker: React.FC<ContactPickerProps> = ({ contacts, chainLabel, modalIsOpen, closeModal, onSelect }) => {
+const ContactPicker: React.FC<ContactPickerProps> = ({
+  contacts,
+  chainLabel,
+  modalIsOpen,
+  closeModal,
+  onSelect,
+  onSelectContact,
+}) => {
   const { t } = useI18n();
   const [query, setQuery] = useState<string>("");
   const shown = filterContacts(contacts, query);
@@ -66,6 +74,7 @@ const ContactPicker: React.FC<ContactPickerProps> = ({ contacts, chainLabel, mod
               subtitle={<span className={styles.address}>{Utils.trimToSmall(contact.address, 10)}</span>}
               onClick={() => {
                 onSelect(contact.address);
+                onSelectContact?.(contact);
                 closeModal();
               }}
             />

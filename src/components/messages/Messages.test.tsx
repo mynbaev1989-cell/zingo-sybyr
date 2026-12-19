@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { ipcRenderer, native } from "../../electronBridge";
+import { clearZnsReverseCache } from "../../utils/znsReverse";
 import { render } from "../../test-utils";
 import {
   AddressBookEntryClass,
@@ -218,6 +219,7 @@ describe("ZNS messages", () => {
   const messages = [makeVt({ memos: ["sybyr:alice\nLunch"] })];
   const invoke = ipcRenderer.invoke as jest.Mock;
   beforeEach(() => {
+    clearZnsReverseCache();
     invoke.mockReset();
   });
 
@@ -266,5 +268,27 @@ describe("ZNS messages", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resolve names via Nym" }));
     expect(await screen.findByText("tom.zcash · via Nym · 0.4s")).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledWith("zns:reverse", ["u1dest"], "main");
+  });
+
+  it("masks resolved ZNS names in Messages while Discreet Mode is active", async () => {
+    const sent = makeVt({ type: ValueTransferKindEnum.sent, address: "u1dest", txid: "out-discreet", memos: ["hi"] });
+    (native.check_my_address as jest.Mock).mockResolvedValueOnce('{"is_wallet_address":false}');
+    invoke.mockResolvedValueOnce({
+      ok: true,
+      results: {
+        u1dest: { names: [{ name: "tom" }], route: "nym", rttMs: 400 },
+      },
+    });
+    render(<Messages />, {
+      contextOverrides: {
+        currentWallet,
+        discreet: true,
+        messages: [sent],
+        addressesUnified: [new UnifiedAddressClass(0, 0, "u1own", true, true, false)],
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve names via Nym" }));
+    await screen.findAllByText("••••");
+    expect(screen.queryByText(/tom\.zcash/)).not.toBeInTheDocument();
   });
 });

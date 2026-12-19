@@ -124,7 +124,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
                   : "var(--fg-muted)",
             }}
           >
-            {names}
+            {hide(names)}
           </div>
         )}
         {handle && (

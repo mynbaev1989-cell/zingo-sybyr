@@ -279,10 +279,9 @@ const ToAddrBox = ({
           ab.chain === serverChainName && isSameZnsAlias(ab.znsAlias ?? ab.address, znsAlias),
       )?.label) ||
     null;
-  // Once the alias became an address that is a contact, the contact is who
-  // this is: its name is shown and the alias no longer is. The alias shows
-  // only for an address the book does not know.
-  const shownContactLabel: string | null = contactLabel || aliasContactLabel;
+  // Once the alias became an address that is a contact, prefer the contact matching
+  // the active ZNS alias when multiple ZNS contacts share the same address.
+  const shownContactLabel: string | null = aliasContactLabel || contactLabel;
   const showZns: boolean = !!znsAlias && !shownContactLabel;
   // Saved as the address the alias resolved to, which History can match a
   // transaction against; the alias is proposed as the name (see below).
@@ -567,13 +566,13 @@ const ToAddrBox = ({
           chainLabel={zcashChainLabel}
           modalIsOpen={contactsOpen}
           closeModal={() => setContactsOpen(false)}
-          onSelect={(address) => {
-            // Preserve the saved ZNS alias when selecting a ZNS contact so ZnsProfileCard
-            // and Attack A3 mismatch-lock stay active; clear it for plain address contacts.
-            const pickedAlias = zcashContacts.find((c) => c.address === address)?.znsAlias ?? "";
-            setZnsAlias(pickedAlias);
-            setToLocal(address);
-            updateToField(address, null, null);
+          onSelect={() => undefined}
+          onSelectContact={(contact) => {
+            // Preserve the exact picked contact's ZNS alias (not the first matching address)
+            // so shared-address ZNS contacts never hijack each other during pre-send recheck.
+            setZnsAlias(contact.znsAlias ?? "");
+            setToLocal(contact.address);
+            updateToField(contact.address, null, null);
           }}
         />
       )}

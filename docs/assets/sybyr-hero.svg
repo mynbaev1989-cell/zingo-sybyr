@@ -2,7 +2,7 @@
      width="1200" height="360" viewBox="0 0 1200 360"
      role="img" aria-labelledby="hero-title hero-desc">
   <title id="hero-title">Zingo Sybyr — Private Zcash Name Service inside Zingo PC</title>
-  <desc id="hero-desc">Zingo Sybyr routes .zcash name resolution, Zcash.me profiles, avatars, reverse history lookups, and in-app name claims over in-process Nym 4.0 inside Zingo PC with zero clearnet leaks.</desc>
+  <desc id="hero-desc">Zingo Sybyr routes .zcash name resolution, Zcash.me profiles, avatars, reverse history lookups, and in-app name claims over in-process Nym 4.0 inside Zingo PC with no silent clearnet fallback.</desc>
 
   <!-- Canvas matching Zingo PC native dark palette -->
   <rect x="0" y="0" width="1200" height="360" rx="22" fill="#031124" stroke="#193556" stroke-width="2" />
@@ -34,7 +34,7 @@
       <text x="261" y="25" text-anchor="middle" fill="#17C9A4" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600">LavaMoat 0-diff</text>
 
       <rect x="370" y="0" width="190" height="38" rx="8" fill="#081C36" stroke="#1E3D62" stroke-width="1.2" />
-      <text x="465" y="25" text-anchor="middle" fill="#F4B728" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600">45 + 522 tests</text>
+      <text x="465" y="25" text-anchor="middle" fill="#F4B728" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600">45 + 523 tests</text>
     </g>
   </g>
 

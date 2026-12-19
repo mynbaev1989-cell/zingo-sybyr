@@ -684,4 +684,30 @@ describe("ToAddrBox in a batch", () => {
       await waitFor(() => expect(screen.getByText(/ ZEC$/)).toHaveClass(styles.collapsedAmountBad));
     });
   });
+
+  it("preserves the picked contact's own znsAlias in ContactPicker when two contacts share an address", async () => {
+    (native.parse_address as jest.Mock).mockResolvedValue(
+      JSON.stringify({
+        status: "success",
+        address_kind: "unified",
+        chain_name: "main",
+        receivers_available: ["orchard"],
+      }),
+    );
+    const shared = "u1sharedcontactaddress000000000000000000000000000";
+    const alice = new AddressBookEntryClass("Alice", shared, ServerChainNameEnum.mainChainName, "ZEC", "alice.zcash");
+    const bob = new AddressBookEntryClass("Bob", shared, ServerChainNameEnum.mainChainName, "ZEC", "bob.zcash");
+    const updateToField = jest.fn();
+    const updateZnsAlias = jest.fn();
+    render(<ToAddrBox {...makeProps({ updateToField, updateZnsAlias })} />, {
+      contextOverrides: { addressBook: [alice, bob] },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose from contacts" }));
+    fireEvent.click(screen.getByText("Bob"));
+
+    expect(updateZnsAlias).toHaveBeenCalledWith("bob.zcash");
+    expect(updateToField).toHaveBeenCalledWith(shared, null, null);
+    expect(await screen.findByText("Contact · Bob")).toBeInTheDocument();
+  });
 });
