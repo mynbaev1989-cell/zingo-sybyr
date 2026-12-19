@@ -25,18 +25,20 @@ describe("ZnsProfileCard", () => {
   afterEach(() => jest.restoreAllMocks());
 
   it("shows the verified profile and keeps the ZNS recipient visible", async () => {
+    const avatarDataUri = "data:image/png;base64,iVBORw0KGgo=";
     jest.spyOn(zns, "lookupZcashMeProfile").mockResolvedValue({
       ok: true,
-      profile: baseProfile,
+      profile: { ...baseProfile, avatarDataUri },
       addressMismatch: false,
       verdict: "verified-match",
       route: "nym",
       rttMs: 12,
     });
-    render(
+    const { container } = render(
       <ZnsProfileCard name="alice.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />,
     );
     expect(await screen.findByText("Verified profile")).toBeInTheDocument();
+    expect(container.querySelector("img")).toHaveAttribute("src", avatarDataUri);
     expect(screen.getByText("ZNS recipient")).toBeInTheDocument();
     expect(screen.getByText("Hello")).toBeInTheDocument();
   });
