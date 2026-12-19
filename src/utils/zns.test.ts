@@ -286,6 +286,18 @@ describe("zns utility", () => {
       expect(afterClear).toEqual({ ok: true, address: "u1nym2", route: "nym" });
     });
 
+    it("drops an in-flight answer that returns after the resolver cache was cleared", async () => {
+      let finish: (v: unknown) => void = () => {};
+      ipcRenderer.invoke.mockReturnValueOnce(new Promise((r) => (finish = r)));
+      const pending = resolveZnsAlias("carol.zcash", ServerChainNameEnum.mainChainName);
+      clearZnsRendererCache();
+      finish({ ok: true, address: "u1oldresolver", route: "nym" });
+      expect(await pending).toEqual({ ok: true, address: "u1oldresolver", route: "nym" });
+      ipcRenderer.invoke.mockResolvedValueOnce({ ok: true, address: "u1newresolver", route: "nym" });
+      const next = await resolveZnsAlias("carol.zcash", ServerChainNameEnum.mainChainName);
+      expect(next).toEqual({ ok: true, address: "u1newresolver", route: "nym" });
+    });
+
     it("forwards network errors from main", async () => {
       ipcRenderer.invoke.mockResolvedValue({ ok: false, reason: "network" });
       const result = await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName);

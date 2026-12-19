@@ -68,6 +68,9 @@ export type ZnsProfileResult =
 
 type ProfileCacheEntry = { result: Extract<ZnsProfileResult, { ok: true }>; expiresAt: number };
 const profileCache: Map<string, ProfileCacheEntry> = new Map();
+// Bumped by clearZnsRendererCache: an answer from a request started before a
+// resolver change must not land in the freshly cleared cache.
+let cacheGeneration = 0;
 
 /** True if `s` looks like a ZNS alias (e.g. "alice.zcash" or "alice.zec"). */
 export function isZnsAlias(s: string): boolean {
@@ -144,6 +147,7 @@ export async function resolveZnsAlias(
   const ipcOpts: { allowClearnet?: boolean; fresh?: boolean } = {};
   if (allowClearnet !== undefined) ipcOpts.allowClearnet = allowClearnet;
   if (fresh) ipcOpts.fresh = true;
+  const generation = cacheGeneration;
   let result: ZnsResolveResult;
   try {
     result = await (Object.keys(ipcOpts).length === 0
@@ -163,6 +167,7 @@ export async function resolveZnsAlias(
 
   // Cache Nym resolutions and not-found answers, but NEVER clearnet answers
   // or transient network errors so route provenance stays honest.
+  if (generation !== cacheGeneration) return result;
   if (result?.ok && result.route !== "clearnet") {
     cache.set(cacheKey, { address: result.address, expiresAt: Date.now() + CACHE_TTL_MS });
   } else if (result && !result.ok && result.reason === "not-found" && result.route !== "clearnet") {
@@ -195,9 +200,10 @@ export async function lookupZcashMeProfile(
   const cached = profileCache.get(key);
   if (!fresh && cached && cached.expiresAt > Date.now()) return cached.result;
 
+  const generation = cacheGeneration;
   try {
     const result = (await ipcRenderer.invoke("zns:profile", bare, chain, { znsAddress })) as ZnsProfileResult;
-    if (result?.ok && result.route !== "clearnet") {
+    if (result?.ok && result.route !== "clearnet" && generation === cacheGeneration) {
       profileCache.set(key, { result, expiresAt: Date.now() + CACHE_TTL_MS });
     }
     return result ?? { ok: false, reason: "network", route: "nym" };
@@ -209,6 +215,7 @@ export async function lookupZcashMeProfile(
 
 /** Drop all renderer-side ZNS and profile cache entries (e.g. after changing resolver). */
 export function clearZnsRendererCache(): void {
+  cacheGeneration += 1;
   cache.clear();
   profileCache.clear();
 }

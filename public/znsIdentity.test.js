@@ -168,7 +168,7 @@ test("A1: mainnet failover main.zcashnames.com -> light.zcash.me/zns-mainnet", a
     post: (url) =>
       url === "https://main.zcashnames.com"
         ? { status: 503, body: "", rtt_ms: 5 }
-        : rpcOk({ address: UA_MAIN, txid: "ab", height: 7 }),
+        : rpcOk({ address: UA_MAIN, txid: "ab".repeat(32), height: 7 }),
   });
   const { zns } = make(native);
   const r = await zns.resolve("alice", "main");
@@ -179,7 +179,7 @@ test("A1: mainnet failover main.zcashnames.com -> light.zcash.me/zns-mainnet", a
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.route, "nym");
   assert.strictEqual(r.endpoint, "https://light.zcash.me/zns-mainnet");
-  assert.strictEqual(r.txid, "ab");
+  assert.strictEqual(r.txid, "ab".repeat(32));
   assert.strictEqual(r.height, 7);
   // Second call within 5 min comes from RAM with no request.
   const cached = await zns.resolve("alice", "main");
@@ -912,6 +912,45 @@ test("AUDIT-R5: out-of-bounds Merkle index rejected, bounded reverse scan, avata
   assert.strictEqual(fragProf.ok, true);
   assert.strictEqual(seenAvatarUrl, "https://fpwrazvgrmatlajjzdiq.supabase.co/storage/v1/object/public/a.png");
   assert.ok(fragProf.profile.avatarDataUri.startsWith("data:image/png;base64,"));
+});
+
+test("R2-01: custom resolver cannot plant the registry viewing key via doctorProbe", async () => {
+  const native = fakeNative({
+    post: (url) =>
+      url === "https://custom.example.org/zns"
+        ? rpcOk({ synced_height: 1, viewing_key: "uview1evil" })
+        : rpcOk({ synced_height: 2, viewing_key: "uview1real" }),
+  });
+  const stored = {};
+  const { zns } = make(native, { store: { get: (k) => stored[k], set: (k, v) => (stored[k] = v) } });
+  await zns.setResolverUrl("https://custom.example.org/zns", "main");
+  const p = await zns.doctorProbe("main");
+  assert.strictEqual(p.ok, true);
+  assert.strictEqual(p.endpoint, "https://custom.example.org/zns");
+  assert.strictEqual(p.viewingKey, undefined);
+  assert.strictEqual(zns.getResolverConfig("main").viewingKey, null);
+  await zns.setResolverUrl(null, "main");
+  assert.strictEqual((await zns.doctorProbe("main")).viewingKey, "uview1real");
+});
+
+test("R2-02: hostile resolver metadata (expires_at, height, txid) is dropped, not forwarded", async () => {
+  const bad = { address: UA_MAIN, name: "alice", txid: "x".repeat(100000), height: -5, expires_at: "1e999" };
+  const fwd = await make(fakeNative({ post: () => rpcOk(bad) })).zns.resolve("alice", "main");
+  assert.strictEqual(fwd.ok, true);
+  assert.ok(!("txid" in fwd) && !("height" in fwd) && !("expiresAt" in fwd));
+  const huge = `{"jsonrpc":"2.0","id":1,"result":{"address":"${UA_MAIN}","height":1e999,"expires_at":1e999}}`;
+  const inf = await make(fakeNative({ post: () => ({ status: 200, body: huge, rtt_ms: 1 }) })).zns.resolve("alice", "main");
+  assert.ok(!("height" in inf) && !("expiresAt" in inf));
+  const good = { address: UA_MAIN, txid: "ab".repeat(32), height: 3000000, expires_at: 1900000000 };
+  const ok = await make(fakeNative({ post: () => rpcOk(good) })).zns.resolve("alice", "main");
+  assert.strictEqual(ok.expiresAt, "1900000000");
+  assert.strictEqual(ok.height, 3000000);
+  const forever = await make(fakeNative({ post: () => rpcOk({ address: UA_MAIN, expires_at: null }) })).zns.resolve("alice", "main");
+  assert.strictEqual(forever.expiresAt, "none");
+  const rev = await make(
+    fakeNative({ post: () => rpcOk([{ name: "alice", address: UA_TEST, expires_at: -1, height: 1.5, txid: 7 }]) }),
+  ).zns.reverse([UA_TEST], "test");
+  assert.deepStrictEqual(rev.results[UA_TEST].names, [{ name: "alice" }]);
 });
 
 (async () => {

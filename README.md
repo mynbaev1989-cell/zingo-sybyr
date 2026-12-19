@@ -30,7 +30,7 @@ After installing dependencies with `yarn setup`:
 yarn sybyr:verify
 ```
 
-Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, preload boundary verification, a 21-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **39** Electron main security tests, and **31** Jest suites (**505** tests, including `src/theme/tokens.test.ts`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. Live Nym 4.0 checks (`node scripts/sybyr-e2e.js --live`) require the compiled `src/native.node` addon.
+Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, preload boundary verification, a 21-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **41** Electron main security tests, and **31** Jest suites (**506** tests, including `src/theme/tokens.test.ts`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. Live Nym 4.0 checks (`node scripts/sybyr-e2e.js --live`) require the compiled `src/native.node` addon.
 
 ### Key engineering artifacts
 
@@ -207,7 +207,7 @@ node scripts/sybyr-e2e.js --live
 # Multi-run (N=5) Nym 4.0 latency measurements -> docs/MEASUREMENTS.md + docs/measurements-raw.json
 node scripts/sybyr-bench.js --nym
 
-# Full repository Jest suite (182 suites, 2,233 tests)
+# Full repository Jest suite (182 suites, 2,234 tests)
 node scripts/test.js --watchAll=false
 
 # Rust URL guard & lock-discipline tests (--test-threads=1 on Windows)
@@ -236,5 +236,5 @@ Every push to `dev` runs both `.github/workflows/sybyr-ci.yml` and upstream `.gi
 ### Upstream attribution and AI disclosure (ZBW rules 4.4 and 4.6)
 
 * **Upstream code and licenses:** Zingo Sybyr is forked from [`zingolabs/zingo-pc`](https://github.com/zingolabs/zingo-pc) (MIT License, base `dev` `70630d68`) and [`zingolabs/zingolib`](https://github.com/zingolabs/zingolib) (MIT License, base `c50a0bdf1c393eca7a7b9431d723c273582206e2`), reusing `zcashname-sdk`, `ses`, and `LavaMoat` with **0 added npm dependencies** and **0 modifications to `lavamoat/webpack/policy.json`**.
-* **Team-authored work:** All Sybyr components (Rust `NetworkAccess::post_with_timeout` and `get_with_timeout`, `zl-netutils::dns` IPv4-first failover fix, lock-free Neon `mixnet_post` / `mixnet_fetch_bytes` / `set_zns_custom_host`, `public/znsIdentity.js` + 39 security tests, `ZnsProfileCard` + Sybyr Spoof Shield, `SendConfirmModal` mismatch lock and opt-in Reply-To, 1-tap Address Book refresh, `znsReverse.ts` + History/Messages/Receive/VerifyAddress/MixnetDoctor/ClaimZns integration, deterministic vectors, `sybyr:verify`, `sybyr-e2e.js`, CI, and documentation) were produced by our 4-person team during Zcash Build Weekend Kazakhstan.
+* **Team-authored work:** All Sybyr components (Rust `NetworkAccess::post_with_timeout` and `get_with_timeout`, `zl-netutils::dns` IPv4-first failover fix, lock-free Neon `mixnet_post` / `mixnet_fetch_bytes` / `set_zns_custom_host`, `public/znsIdentity.js` + 41 security tests, `ZnsProfileCard` + Sybyr Spoof Shield, `SendConfirmModal` mismatch lock and opt-in Reply-To, 1-tap Address Book refresh, `znsReverse.ts` + History/Messages/Receive/VerifyAddress/MixnetDoctor/ClaimZns integration, deterministic vectors, `sybyr:verify`, `sybyr-e2e.js`, CI, and documentation) were produced by our 4-person team during Zcash Build Weekend Kazakhstan.
 * **AI tool usage disclosure:** AI coding assistants (Gemini via Antigravity, Claude Opus 5.5, and ChatGPT Astra 6.3) generated and revised substantial portions of the Rust, Electron, React, automated tests, and documentation under team-defined interface contracts (`AGENTS.md`, `docs/SYBYR_CONTRACTS.md`). Team members defined the architecture, selected the implementation approach, integrated the tracks, ran the documented automated checks and live Testnet/Mainnet flows, and reviewed the resulting diffs. Verification scope and remaining limitations are documented in `docs/MEASUREMENTS.md`.
