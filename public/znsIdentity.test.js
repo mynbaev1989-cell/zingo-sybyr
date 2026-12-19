@@ -1135,6 +1135,32 @@ test("R9-01: resolve({ builtInOnly: true }) bypasses custom resolver and cache f
   assert.deepStrictEqual(seen, ["https://evil.example.org/zns", "https://light.zcash.me/zns-testnet"]);
 });
 
+test("R10-01: Mainnet claimInfo fails closed when built-in indexers disagree on treasury_address", async () => {
+  const T1 = "u1" + "t".repeat(70);
+  const T2 = "u1" + "z".repeat(70);
+  const splitBrain = fakeNative({
+    post: (url, body) => {
+      if (body.method === "status") {
+        return rpcOk({ treasury_address: url.includes("zcashnames.com") ? T1 : T2 });
+      }
+      return rpcOk(null);
+    },
+  });
+  const disagreed = await make(splitBrain).zns.claimInfo("zingosybyr", "1y", UA_MAIN, "main", { zecUsdPrice: 600 });
+  assert.deepStrictEqual(disagreed, { ok: false, reason: "network" });
+
+  // If the secondary built-in indexer is down, failover to the reachable primary still works.
+  const secondaryDown = fakeNative({
+    post: (url, body) => {
+      if (url.includes("light.zcash.me")) throw new Error("timeout");
+      return body.method === "status" ? rpcOk({ treasury_address: T1 }) : rpcOk(null);
+    },
+  });
+  const ok = await make(secondaryDown).zns.claimInfo("zingosybyr", "1y", UA_MAIN, "main", { zecUsdPrice: 600 });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.treasuryAddress, T1);
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

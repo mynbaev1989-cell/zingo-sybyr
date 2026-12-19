@@ -304,7 +304,7 @@ function checkLavaMoatPolicyHash() {
       process.execPath,
       [
         "scripts/test.js",
-        "tokens|sybyrVectors|spoofShield|zns|NameResult|ZnsProfile|SendConfirm|ToAddrBox|Addressbook|recheckZns|refreshZns|getSendManyJSON|DashboardExtras|znsReverse|History|TransferDrawer|Messages|Receive|VerifyAddress|MixnetDoctor|ClaimZns",
+        "tokens|I18nProvider|sybyrVectors|spoofShield|zns|NameResult|ZnsProfile|SendConfirm|ToAddrBox|Addressbook|recheckZns|refreshZns|getSendManyJSON|DashboardExtras|znsReverse|History|TransferDrawer|Messages|Receive|VerifyAddress|MixnetDoctor|ClaimZns",
         "--watchAll=false",
         "--testTimeout=15000",
         "--maxWorkers=2",

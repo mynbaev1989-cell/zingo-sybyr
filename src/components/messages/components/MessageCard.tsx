@@ -72,10 +72,10 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
       if (request === generation.current) {
         setError(
           err instanceof PrivateNameError && err.reason === "mixnet-unavailable"
-            ? "Nym mixnet is unavailable. Turn on Nym to verify this reply address."
+            ? t("sybyr.msg-err-nym")
             : err instanceof PrivateNameError && err.reason === "not-found"
-              ? `${handle}.zcash is not registered on this network.`
-              : "Could not verify the reply address via Nym",
+              ? t("sybyr.msg-err-not-found", { alias: `${handle}.zcash` })
+              : t("sybyr.msg-err-generic"),
         );
       }
     } finally {
@@ -130,9 +130,9 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
         {handle && (
           <div className={styles.reply} style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
             <div style={{ color: "var(--fg-warning)" }}>
-              Reply-To: {hide(`${handle}.zcash`)} · Unverified sender-supplied name
+              {t("sybyr.msg-replyto-title", { alias: hide(`${handle}.zcash`) })}
             </div>
-            <div>Lookup checks the destination only. Anyone can include this name.</div>
+            <div>{t("sybyr.msg-replyto-note")}</div>
           </div>
         )}
         <div className={styles.body}>{displayMemo}</div>
@@ -143,7 +143,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-8)", marginTop: "var(--space-4)" }}>
           {canVerifyReply && (
             <Button variant="secondary" size="small" busy={busy} onClick={reply}>
-              Verify / Reply
+              {t("sybyr.msg-verify-reply")}
             </Button>
           )}
           {error && (

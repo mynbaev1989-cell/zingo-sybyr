@@ -369,7 +369,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
           result.reason === "not-found"
             ? t("addressbook.zns-not-found")
             : result.reason === "mixnet-unavailable"
-              ? "Nym mixnet is unavailable. Turn on Nym to resolve .zcash names."
+              ? t("sybyr.ab-nym-off")
               : result.reason === "network"
                 ? t("addressbook.zns-failed")
                 : result.reason === "unsupported-chain"
@@ -513,7 +513,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
             disabled={refreshingZns || refreshableZnsContacts.length === 0}
             onClick={() => void refreshContacts()}
           >
-            {refreshingZns ? "Refreshing ZNS contacts via Nym…" : "Refresh ZNS contacts via Nym"}
+            {refreshingZns ? t("sybyr.ab-refreshing-btn") : t("sybyr.ab-refresh-btn")}
           </Button>
 
           <Card className={styles.listCard}>
@@ -591,11 +591,11 @@ const AddressBook: React.FC<AddressBookProps> = ({
         <Modal
           isOpen
           onClose={() => setZnsRefreshReview(null)}
-          title="Review ZNS contact updates"
+          title={t("sybyr.ab-refresh-title")}
           footer={
             <>
               <Button variant="quiet" onClick={() => setZnsRefreshReview(null)}>
-                Cancel
+                {t("cancel")}
               </Button>
               {znsRefreshReview.failed > 0 && (
                 <Button
@@ -605,7 +605,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
                     void refreshContacts();
                   }}
                 >
-                  Retry via Nym
+                  {t("sybyr.ab-retry-nym")}
                 </Button>
               )}
               <Button
@@ -635,7 +635,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
                   setZnsRefreshReview(null);
                 }}
               >
-                Apply updates ({znsRefreshReview.updates.length})
+                {t("sybyr.ab-apply-updates", { count: znsRefreshReview.updates.length })}
               </Button>
             </>
           }
@@ -645,20 +645,24 @@ const AddressBook: React.FC<AddressBookProps> = ({
               {znsRefreshReview.updates.map(({ entry, previousAddress, address }) => (
                 <div className={styles.refreshDiffRow} key={entry.label}>
                   <strong>{entry.label} · {entry.znsAlias}</strong>
-                  <span className={styles.refreshAddr}>Old: {previousAddress}</span>
-                  <span className={styles.refreshAddr}>New: {address}</span>
+                  <span className={styles.refreshAddr}>{t("sybyr.ab-old-addr", { address: previousAddress })}</span>
+                  <span className={styles.refreshAddr}>{t("sybyr.ab-new-addr", { address })}</span>
                 </div>
               ))}
             </div>
           ) : znsRefreshReview.mixnetUnavailable ? (
-            <p className={styles.deleteText}>Nym mixnet is unavailable. Could not check saved ZNS contacts.</p>
+            <p className={styles.deleteText}>{t("sybyr.ab-refresh-nym-off")}</p>
           ) : znsRefreshReview.failed > 0 ? (
-            <p className={styles.deleteText}>Could not verify all saved ZNS contacts via Nym.</p>
+            <p className={styles.deleteText}>{t("sybyr.ab-refresh-failed")}</p>
           ) : (
-            <p className={styles.deleteText}>No saved ZNS contact addresses changed.</p>
+            <p className={styles.deleteText}>{t("sybyr.ab-refresh-none")}</p>
           )}
           <p className={styles.deleteText}>
-            Unchanged: {znsRefreshReview.unchanged} · Not found: {znsRefreshReview.notFound} · Failed: {znsRefreshReview.failed}
+            {t("sybyr.ab-refresh-summary", {
+              unchanged: znsRefreshReview.unchanged,
+              notFound: znsRefreshReview.notFound,
+              failed: znsRefreshReview.failed,
+            })}
           </p>
         </Modal>
       )}

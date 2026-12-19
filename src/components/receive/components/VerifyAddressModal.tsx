@@ -56,7 +56,7 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
           ? undefined
           : /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i.exec(input.trim())?.[1]?.toLowerCase();
         if (!name || !currentWallet) {
-          throw new Error("Could not verify: use plain Latin letters and numbers like alice.zcash or alice.zec");
+          throw new Error(t("sybyr.verify-err-chars"));
         }
         const resolved = await resolvePrivateName(name, currentWallet.chain_name);
         if (request !== generation.current) return;
@@ -68,14 +68,12 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
     } catch (err) {
       if (request === generation.current) {
         if (err instanceof PrivateNameError && err.reason === "mixnet-unavailable") {
-          setError("Nym mixnet is unavailable. Turn on Nym to verify this name.");
+          setError(t("sybyr.verify-err-nym"));
         } else if (err instanceof PrivateNameError && err.reason === "not-found") {
-          setError("No Zcash name registration found on this network.");
+          setError(t("sybyr.verify-err-not-found"));
         } else {
           const message = String(err instanceof Error ? err.message : err);
-          setError(
-            isName && !message.startsWith("Could not verify:") ? "Could not verify this name via Nym" : message,
-          );
+          setError(isName && message !== t("sybyr.verify-err-chars") ? t("sybyr.verify-err-generic") : message);
         }
       }
     } finally {
@@ -94,7 +92,7 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
             {t("cancel")}
           </Button>
           <Button variant={isName ? "nym" : "primary"} busy={busy} disabled={!address} onClick={verify}>
-            {isName ? "Verify via Nym" : t("verify")}
+            {isName ? t("sybyr.verify-btn-nym") : t("verify")}
           </Button>
         </>
       }
@@ -102,7 +100,7 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
       <p className={styles.verifySub}>{t("receive.verify-sub")}</p>
       <TextField
         mono
-        placeholder="Address or name.zcash"
+        placeholder={t("sybyr.verify-placeholder")}
         aria-label={t("receive.address")}
         value={input}
         tone={error ? "invalid" : "neutral"}

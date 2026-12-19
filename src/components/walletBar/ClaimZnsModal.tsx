@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import routes from "../../constants/routes.json";
 import { ContextApp } from "../../context/ContextAppState";
 import { ipcRenderer, native } from "../../electronBridge";
+import { useI18n } from "../../i18n/i18n";
 import { ZcashURITarget } from "../../utils/uris";
 import Utils from "../../utils/utils";
 import { PrivateNameError, matchesChain, resolvePrivateName, validZnsName } from "../../utils/znsReverse";
@@ -17,12 +18,7 @@ import Select from "../ui/Select";
 import TextField from "../ui/TextField";
 import styles from "./ClaimZnsModal.module.css";
 
-const terms = [1, 2, 3, 4, 5]
-  .map((years) => ({
-    value: years + "y",
-    label: years === 1 ? "1 year" : years + " years",
-  }))
-  .concat({ value: "forever", label: "Forever" });
+const TERM_VALUES = ["1y", "2y", "3y", "4y", "5y", "forever"] as const;
 
 type Quote = {
   ok: true;
@@ -55,7 +51,14 @@ const owns = async (address: string) => JSON.parse(await native.check_my_address
 
 export default function ClaimZnsModal({ currentWallet, renameWallet, pending, setPending, onClose }: Props) {
   const { addressesUnified, zecPrice, sendPageState, setSendTo, valueTransfers, totalBalance } = useContext(ContextApp);
+  const { t } = useI18n();
   const navigate = useNavigate();
+  const terms = [1, 2, 3, 4, 5]
+    .map((years) => ({
+      value: years + "y",
+      label: years === 1 ? t("sybyr.claim-period-1y") : t("sybyr.claim-period-ny", { years }),
+    }))
+    .concat({ value: "forever", label: t("sybyr.claim-period-forever") });
   const chain = currentWallet.chain_name;
   const swaps = useSwapAddresses();
   const addresses = addressesUnified
@@ -81,7 +84,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
   }, []);
 
   const hasDraft = sendPageState.toaddrs.some(ToAddrClass.hasContent);
-  const valid = validZnsName(name) && addresses.includes(address) && terms.some((t) => t.value === term);
+  const valid = validZnsName(name) && addresses.includes(address) && TERM_VALUES.includes(term as (typeof TERM_VALUES)[number]);
   const memo = `ZNS:claim:${term}:${name}:${address}`;
   const ready = quote && valid && quote.memo === memo ? quote.estimatedZats : null;
   // Require strictly more than the claim price because ZIP-317 adds a non-zero network fee.
@@ -111,25 +114,25 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
     // Все поля прошли ASCII-фильтр, поэтому длина совпадает с числом байт UTF-8.
     // Согласовано с MAX_MEMO_LENGTH (511) в recipientVerdict.ts, чтобы Send принял мемо без отказа.
     if (memo.length > MAX_MEMO_LENGTH) {
-      return setError(`The claim memo exceeds ${MAX_MEMO_LENGTH} bytes. Choose a shorter address or name.`);
+      return setError(t("sybyr.claim-err-memo", { max: MAX_MEMO_LENGTH }));
     }
     // Защита от повторной оплаты, пока прошлая отправка claim для того же имени ещё в mempool или только что подтвердилась.
     if (hasDuplicateClaim(name)) {
-      return setError("A pending claim payment with this memo is already in flight. Check History before paying again.");
+      return setError(t("sybyr.claim-err-inflight"));
     }
     busyRef.current = true;
     setBusy(true);
     setError("");
     try {
       if (!(await owns(address))) {
-        if (mounted.current) setError("Choose an address belonging to this wallet.");
+        if (mounted.current) setError(t("sybyr.claim-err-own"));
         return;
       }
       if (!mounted.current) return;
       // На testnet кошелёк не обновляет курс ZEC в фоне.
       const rate = zecPrice > 0 ? zecPrice : JSON.parse(await native.zec_price_over_mixnet()).current_price;
       if (!mounted.current) return;
-      if (!Number.isFinite(rate) || rate <= 0) return setError("No ZEC/USD rate available. Try again via Nym.");
+      if (!Number.isFinite(rate) || rate <= 0) return setError(t("sybyr.claim-err-rate"));
       const result: Quote | { ok: false; reason: string } = await ipcRenderer.invoke(
         "zns:claimInfo",
         name,
@@ -148,7 +151,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
       ) {
         throw new Error();
       }
-      if (result.available === false) return setError(name + ".zcash is already registered.");
+      if (result.available === false) return setError(t("sybyr.claim-err-taken", { name }));
       const cents = Math.round(rate * 100);
       const expectedZats =
         Number.isSafeInteger(cents) && cents > 0 && Number.isSafeInteger(result.usdPrice) && result.usdPrice > 0
@@ -171,12 +174,12 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
         info?.kind !== AddressKindEnum.unified ||
         !info.receivers.some((r) => r === "orchard" || r === "ironwood")
       ) {
-        return setError("The treasury has no valid shielded receiver on this network.");
+        return setError(t("sybyr.claim-err-treasury"));
       }
       setQuote({ ...result, expires: Date.now() + 5 * 60_000 });
     } catch {
       if (mounted.current) {
-        setError("Could not get a valid claim quote via Nym. Check the connection and try again.");
+        setError(t("sybyr.claim-err-quote"));
       }
     } finally {
       busyRef.current = false;
@@ -188,17 +191,17 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
     if (!ready || !quote || hasDraft || insufficient) return;
     if (hasDuplicateClaim(name)) {
       edit();
-      setError("A pending claim payment with this memo is already in flight. Check History before paying again.");
+      setError(t("sybyr.claim-err-inflight"));
       return;
     }
     if (Date.now() >= quote.expires) {
       edit();
-      setError("The quote expired. Check the name and price again.");
+      setError(t("sybyr.claim-err-expired"));
       return;
     }
     const target = new ZcashURITarget(quote.treasuryAddress, ready / 1e8, quote.memo);
     target.label = "ZNS claim · " + name + ".zcash";
-    target.message = "Keep the amount and memo unchanged. Leave Reply-To off.";
+    target.message = t("sybyr.claim-target-message");
     setPending({
       quote,
       address,
@@ -240,7 +243,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
             await renameWallet(currentWallet.id, alias);
           } catch {
             if (mounted.current) {
-              setError("Registration verified. Could not rename this wallet. Retry without paying again.");
+              setError(t("sybyr.claim-err-rename"));
             }
             return;
           }
@@ -250,8 +253,8 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
         if (mounted.current) {
           setError(
             err instanceof PrivateNameError && err.reason === "mixnet-unavailable"
-              ? "Nym mixnet is unavailable. Turn on Nym and retry without paying again."
-              : "Registration could not be verified for this address yet. Check again later without paying again.",
+              ? t("sybyr.claim-err-nym")
+              : t("sybyr.claim-err-unverified"),
           );
         }
       } finally {
@@ -272,30 +275,26 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
         footer={
           verified ? (
             <Button variant="primary" onClick={finish}>
-              Done
+              {t("sendscreen.done")}
             </Button>
           ) : (
             <>
               <Button variant="quiet" disabled={busy} onClick={finish}>
-                Stop tracking
+                {t("sybyr.claim-stop-tracking")}
               </Button>
               <Button variant="nym" busy={busy} disabled={!confirmed} onClick={verify}>
-                Verify registration
+                {t("sybyr.claim-verify-btn")}
               </Button>
             </>
           )
         }
       >
         {verified ? (
-          <p role="status">Registration verified.{rename && " Wallet renamed."}</p>
+          <p role="status">{rename ? t("sybyr.claim-verified-renamed") : t("sybyr.claim-verified")}</p>
         ) : (
           <>
-            <p>
-              {confirmed
-                ? "Payment confirmed. Check that the registry points to your address."
-                : "Waiting for a matching confirmed payment. Check Send or History before paying again."}
-            </p>
-            <p>Tracking ends when you switch wallets or close the app. Stopping does not cancel a payment.</p>
+            <p>{confirmed ? t("sybyr.claim-wait-confirmed") : t("sybyr.claim-wait-pending")}</p>
+            <p>{t("sybyr.claim-tracking-note")}</p>
             <Checkbox
               checked={rename}
               disabled={busy}
@@ -304,7 +303,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
                 setRename(next);
                 setPending({ ...pending, rename: next });
               }}
-              label={<span style={{ overflowWrap: "anywhere" }}>Use {alias} as my wallet name</span>}
+              label={<span style={{ overflowWrap: "anywhere" }}>{t("sybyr.claim-rename-label", { alias })}</span>}
             />
             {error && <AlertBanner tone="warning">{error}</AlertBanner>}
           </>
@@ -317,39 +316,39 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
     <Modal
       isOpen
       onClose={onClose}
-      title="Claim .zcash name"
+      title={t("sybyr.claim-title")}
       footer={
         <>
           <Button variant="quiet" onClick={onClose}>
-            Cancel
+            {t("cancel")}
           </Button>
           {ready ? (
             <Button variant="primary" disabled={hasDraft || insufficient} onClick={review}>
-              Review in Send
+              {t("sybyr.claim-review-send")}
             </Button>
           ) : (
             <Button variant="nym" busy={busy} disabled={!valid || hasDraft} onClick={check}>
-              Check via Nym
+              {t("sybyr.claim-check-nym")}
             </Button>
           )}
         </>
       }
     >
       <TextField
-        label="Name"
+        label={t("sybyr.claim-name-label")}
         value={name}
         placeholder="alice"
         autoFocus
         disabled={busy}
         tone={name && !validZnsName(name) ? "warning" : "neutral"}
-        help="Enter 1–63 lowercase letters a–z or digits, without .zcash."
+        help={t("sybyr.claim-name-help")}
         onChange={(e) => {
           edit();
           setName(e.target.value);
         }}
       />
       <Select
-        label="Registration period"
+        label={t("sybyr.claim-period-label")}
         options={terms}
         value={term}
         disabled={busy}
@@ -360,7 +359,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
       />
       {addresses.length ? (
         <Select
-          label="Receiving address"
+          label={t("sybyr.claim-address-label")}
           value={address}
           disabled={busy}
           options={addresses.map((a) => ({ value: a, label: Utils.trimToSmall(a, 12) }))}
@@ -368,29 +367,28 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
             edit();
             setSelected(e.target.value);
           }}
-          help="Registration publicly links this address to your name."
+          help={t("sybyr.claim-address-help")}
         />
       ) : (
-        <AlertBanner tone="warning">Create a shielded Unified Address in Receive first.</AlertBanner>
+        <AlertBanner tone="warning">{t("sybyr.claim-create-ua")}</AlertBanner>
       )}
-      {hasDraft && <AlertBanner tone="warning">Finish or clear your existing Send draft first.</AlertBanner>}
-      {insufficient && (
-        <AlertBanner tone="warning">Insufficient spendable balance to cover this claim and network fee.</AlertBanner>
-      )}
+      {hasDraft && <AlertBanner tone="warning">{t("sybyr.claim-clear-draft")}</AlertBanner>}
+      {insufficient && <AlertBanner tone="warning">{t("sybyr.claim-insufficient")}</AlertBanner>}
       {error && <AlertBanner tone="warning">{error}</AlertBanner>}
       {ready && quote && (
         <>
           <p role="status" className={styles.available}>
-            {name}.zcash is available via Nym
+            {t("sybyr.claim-available", { name })}
           </p>
           <p className={styles.price}>
-            The registry price is USD {quote.usdPrice}. Including the 2% buffer, you pay{" "}
-            {Utils.maxPrecisionTrimmed(ready / 1e8)} {chain === "test" ? "TAZ" : "ZEC"}. Network fee calculated in Send.
+            {t("sybyr.claim-price", {
+              usd: quote.usdPrice,
+              amount: Utils.maxPrecisionTrimmed(ready / 1e8),
+              currency: chain === "test" ? "TAZ" : "ZEC",
+            })}
           </p>
           <details className={styles.details}>
-            <summary className={styles.summary}>
-              Check the treasury address and memo from your resolver
-            </summary>
+            <summary className={styles.summary}>{t("sybyr.claim-details-summary")}</summary>
             <p className={styles.monoLine}>{quote.treasuryAddress}</p>
             <p className={styles.monoLineLast}>{quote.memo}</p>
           </details>
@@ -398,14 +396,14 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
             <Checkbox
               checked={rename}
               onChange={(e) => setRename(e.target.checked)}
-              label={<span style={{ overflowWrap: "anywhere" }}>Use {name}.zcash as my wallet name</span>}
+              label={
+                <span style={{ overflowWrap: "anywhere" }}>
+                  {t("sybyr.claim-rename-label", { alias: `${name}.zcash` })}
+                </span>
+              }
             />
           </div>
-          <p className={styles.note}>
-            No active registration was found; protected names may require an access code (zns-mint refunds rejected
-            claims minus fees). Keep the amount and memo unchanged and leave Reply-To off. After confirmation, open the
-            wallet menu and select Check registration to verify the name{rename && " and rename this wallet"}.
-          </p>
+          <p className={styles.note}>{rename ? t("sybyr.claim-note-rename") : t("sybyr.claim-note")}</p>
         </>
       )}
     </Modal>

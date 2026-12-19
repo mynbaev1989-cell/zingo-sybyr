@@ -329,7 +329,7 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
           )}
           {sent && !recipients && vt.address && resolvedNames?.has(vt.address) && (
             <DetailRow
-              label="Zcash names"
+              label={t("sybyr.zcash-names")}
               stack
               value={
                 <span

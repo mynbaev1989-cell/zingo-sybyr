@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ServerChainNameEnum } from "../../appstate";
+import { useI18n } from "../../../i18n/i18n";
 import { lookupZcashMeProfile, type ZnsProfileResult } from "../../../utils/zns";
 import styles from "./ZnsProfileCard.module.css";
 
@@ -38,6 +39,7 @@ const hasIdentitySpoof = (value: string | null): boolean => {
 
 /** Shows the ZNS recipient and the corresponding public Zcash.me profile. */
 const ZnsProfileCard: React.FC<ZnsProfileCardProps> = ({ name, chain, znsAddress }) => {
+  const { t } = useI18n();
   const [result, setResult] = useState<ZnsProfileResult | null>(null);
   const [retry, setRetry] = useState<number>(0);
 
@@ -55,7 +57,7 @@ const ZnsProfileCard: React.FC<ZnsProfileCardProps> = ({ name, chain, znsAddress
   if (!result) {
     return (
       <section className={styles.card} role="status" aria-live="polite">
-        <div className={styles.muted}>Loading Zcash.me profile over Nym…</div>
+        <div className={styles.muted}>{t("sybyr.profile-loading")}</div>
       </section>
     );
   }
@@ -63,22 +65,22 @@ const ZnsProfileCard: React.FC<ZnsProfileCardProps> = ({ name, chain, znsAddress
   if (!result.ok) {
     const message =
       result.reason === "mainnet-only"
-        ? "Zcash.me profiles are available for Mainnet names only."
+        ? t("sybyr.profile-mainnet-only")
         : result.reason === "not-found"
-          ? "No Zcash.me profile found. The ZNS name is still the recipient."
+          ? t("sybyr.profile-not-found")
           : result.reason === "mixnet-unavailable"
-            ? "Nym is unavailable, so the profile could not be checked."
-            : "The profile could not be checked. The ZNS name remains the recipient.";
+            ? t("sybyr.profile-nym-off")
+            : t("sybyr.profile-failed");
     return (
       <section className={styles.card} role="status" aria-live="polite">
         <div className={styles.cardHeader}>
           <strong>{name}</strong>
-          <span className={styles.neutral}>ZNS address</span>
+          <span className={styles.neutral}>{t("sybyr.profile-zns-badge")}</span>
         </div>
         <div className={styles.muted}>{message}</div>
         {result.reason !== "mainnet-only" && result.reason !== "not-found" && (
           <button type="button" className={styles.retry} onClick={() => setRetry((value) => value + 1)}>
-            Retry
+            {t("sybyr.profile-retry")}
           </button>
         )}
       </section>
@@ -95,19 +97,19 @@ const ZnsProfileCard: React.FC<ZnsProfileCardProps> = ({ name, chain, znsAddress
         ? styles.verified
         : styles.neutral;
   const label = mismatch
-    ? "Address mismatch"
+    ? t("sybyr.profile-mismatch-badge")
     : result.verdict === "clearnet-warning"
-      ? "Profile checked without Nym"
+      ? t("sybyr.profile-clearnet-badge")
       : result.verdict === "verified-match"
-        ? "Verified profile"
-        : "ZNS name · profile not verified";
+        ? t("sybyr.profile-verified-badge")
+        : t("sybyr.profile-unverified-badge");
 
   return (
     <section
       className={styles.card}
       role={mismatch ? "alert" : "status"}
       aria-live="polite"
-      aria-label={`Recipient profile for ${name}`}
+      aria-label={t("sybyr.profile-aria", { name })}
     >
       <div className={styles.cardHeader}>
         <div className={styles.identity}>
@@ -128,24 +130,22 @@ const ZnsProfileCard: React.FC<ZnsProfileCardProps> = ({ name, chain, znsAddress
 
       {mismatch && (
         <div className={styles.dangerText}>
-          Zcash.me returns {shortAddress(profile.address)}, but ZNS resolves to {shortAddress(znsAddress)}.
-          The payment destination remains the ZNS address.
+          {t("sybyr.profile-mismatch-body", {
+            profileAddr: shortAddress(profile.address),
+            znsAddr: shortAddress(znsAddress),
+          })}
         </div>
       )}
       {profile.isSuffixedClone && (
-        <div className={styles.warningText}>
-          Unverified profile with a numeric suffix; its name differs from {name}.
-        </div>
+        <div className={styles.warningText}>{t("sybyr.profile-clone-body", { name })}</div>
       )}
       {(hasIdentitySpoof(profile.displayName) || hasIdentitySpoof(profile.username)) && (
-        <div className={styles.warningText}>
-          Display name contains mixed-script or invisible characters. Verify the ZNS address below.
-        </div>
+        <div className={styles.warningText}>{t("sybyr.profile-spoof-body")}</div>
       )}
       {profile.bio && <p className={styles.bio}>{profile.bio}</p>}
       {profile.location && <div className={styles.muted}>{profile.location}</div>}
       <div className={styles.addressLine}>
-        <span>ZNS recipient</span>
+        <span>{t("sybyr.profile-zns-recipient")}</span>
         <code>{shortAddress(znsAddress)}</code>
       </div>
       {profile.links.length > 0 && (
@@ -155,12 +155,14 @@ const ZnsProfileCard: React.FC<ZnsProfileCardProps> = ({ name, chain, znsAddress
           ))}
         </div>
       )}
-      {result.route === "nym" && <div className={styles.route}>Profile checked via Nym · {result.rttMs} ms</div>}
+      {result.route === "nym" && (
+        <div className={styles.route}>{t("sybyr.profile-checked-nym", { rtt: result.rttMs })}</div>
+      )}
       {result.route === "clearnet" && (
-        <div className={styles.warningText}>This profile lookup used clearnet.</div>
+        <div className={styles.warningText}>{t("sybyr.profile-checked-clearnet")}</div>
       )}
       <button type="button" className={styles.retry} onClick={() => setRetry((value) => value + 1)}>
-        Refresh profile
+        {t("sybyr.profile-refresh")}
       </button>
     </section>
   );

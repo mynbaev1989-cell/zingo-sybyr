@@ -227,7 +227,7 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
   const zec = (amount: number): string => `${Utils.maxPrecisionTrimmed(amount)} ${info.currencyName}`;
   const memoOff: boolean = !!verdict && verdict.addressIsValid === 1 && !verdict.memoAllowed;
   const problem: string = spoofWarning
-    ? "Suspicious characters in recipient name. Use plain Latin letters and numbers."
+    ? t("sybyr.spoof-chars")
     : verdict?.addressIsValid === -1 && lookup.kind === "none"
       ? t(verdict.addressError ?? "send.to-invalid")
       : verdict?.amountError

@@ -278,7 +278,7 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
         />
         {reverse.available && (
           <Button variant="secondary" size="small" busy={reverse.busy} onClick={reverse.resolve}>
-            Resolve names via Nym
+            {t("sybyr.resolve-names-nym")}
           </Button>
         )}
         {reverse.status && (

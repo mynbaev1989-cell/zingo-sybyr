@@ -675,7 +675,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
 
         {profileVerificationPending && (
           <div className={styles.infoNote} role="status">
-            Checking Zcash.me recipient profiles over Nym…
+            {t("sybyr.confirm-checking-profiles")}
           </div>
         )}
 
@@ -684,12 +684,16 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
             <Checkbox
               checked={includeZnsReplyTo}
               onChange={(event) => setIncludeZnsReplyTo(event.target.checked)}
-              label={<span style={{ overflowWrap: "anywhere" }}>Include my ZNS Reply-To ({replyToName})</span>}
+              label={
+                <span style={{ overflowWrap: "anywhere" }}>
+                  {t("sybyr.confirm-replyto-label", { name: replyToName })}
+                </span>
+              }
             />
-            <div className={styles.replyToHelp}>Adds sybyr:{replyToName} to the transaction memo. Off by default.</div>
+            <div className={styles.replyToHelp}>{t("sybyr.confirm-replyto-help", { name: replyToName })}</div>
             {replyToMemoTooLong && (
               <div className={styles.znsCloneWarning} role="alert">
-                The Reply-To tag would make a recipient memo exceed the 512-byte limit.
+                {t("sybyr.confirm-replyto-long")}
               </div>
             )}
           </div>
@@ -697,12 +701,12 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
 
         {profileCloneWarnings.map((recipient: ToAddrClass) => (
           <div className={styles.znsCloneWarning} role="status" key={recipient.id}>
-            The Zcash.me profile for {znsAliasOf(recipient)} is unverified and uses a numeric suffix.
+            {t("sybyr.confirm-clone-warn", { name: znsAliasOf(recipient) })}
           </div>
         ))}
         {profileMismatches.length > 0 && (
           <div className={styles.znsMismatchWarning} role="alert">
-            <strong>Address mismatch. ZNS remains the payment source.</strong>
+            <strong>{t("sybyr.confirm-mismatch-title")}</strong>
             {profileMismatches.map((recipient: ToAddrClass) => {
               const result = profileChecks[recipient.id];
               return result?.ok ? (
@@ -717,19 +721,19 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
               className={styles.znsMismatchCheckbox}
               checked={acknowledgedAddressMismatch}
               onChange={(event) => setAcknowledgedAddressMismatch(event.target.checked)}
-              label="I understand the mismatch and want to send to the ZNS address shown above."
+              label={t("sybyr.confirm-mismatch-ack")}
             />
           </div>
         )}
 
         {uncheckedZns.length > 0 && (
           <div className={styles.znsMismatchWarning} role="alert">
-            <strong>ZNS name could not be rechecked over Nym.</strong>
+            <strong>{t("sybyr.confirm-unchecked-title")}</strong>
             <Checkbox
               className={styles.znsMismatchCheckbox}
               checked={acknowledgedUncheckedZns}
               onChange={(event) => setAcknowledgedUncheckedZns(event.target.checked)}
-              label="I understand this ZNS name could not be rechecked and want to send to the saved address."
+              label={t("sybyr.confirm-unchecked-ack")}
             />
           </div>
         )}
@@ -951,7 +955,7 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
   priorPayments,
   poisoningMatch,
 }) => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   // One press reveals the whole address and copies it, the gesture the
   // transfer detail and the address book already use.
   const [expandAddress, setExpandAddress] = useState<boolean>(false);
@@ -960,7 +964,7 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
   const memoText: string = `${toaddr.memo ?? ""}${toaddr.memoReplyTo ?? ""}`;
   const priorDate: string =
     priorPayments && priorPayments.lastTime > 0
-      ? new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(
+      ? new Intl.DateTimeFormat(language, { month: "short", day: "numeric" }).format(
           new Date(priorPayments.lastTime * 1000),
         )
       : "";
@@ -986,8 +990,10 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
           </button>
           {priorPayments && priorPayments.count > 0 && (
             <div className={styles.recipientLine}>
-              Paid {priorPayments.count} {priorPayments.count === 1 ? "time" : "times"} before
-              {priorDate ? ` · last ${priorDate}` : ""}
+              {priorPayments.count === 1
+                ? t("sybyr.confirm-paid-one")
+                : t("sybyr.confirm-paid-many", { count: priorPayments.count })}
+              {priorDate ? t("sybyr.confirm-paid-last", { date: priorDate }) : ""}
             </div>
           )}
           {!!memoText && (
@@ -1008,11 +1014,11 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
 
       {poisoningMatch && (
         <div className={styles.znsCloneWarning} role="alert">
-          Address poisoning warning: starts and ends like{" "}
-          {poisoningMatch.label
-            ? `${poisoningMatch.label} (${Utils.trimToSmall(poisoningMatch.address, 9)})`
-            : Utils.trimToSmall(poisoningMatch.address, 9)}
-          , but differs in the middle.
+          {t("sybyr.confirm-poisoning", {
+            target: poisoningMatch.label
+              ? `${poisoningMatch.label} (${Utils.trimToSmall(poisoningMatch.address, 9)})`
+              : Utils.trimToSmall(poisoningMatch.address, 9),
+          })}
         </div>
       )}
 

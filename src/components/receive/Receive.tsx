@@ -57,6 +57,7 @@ type ReceiveProps = {
 };
 
 function OwnName({ address, chain }: { address: string; chain: string }) {
+  const { t } = useI18n();
   const { hide } = useDiscreet();
   const [busy, setBusy] = useState(false);
   const [resolved, setResolved] = useState("");
@@ -87,12 +88,12 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
       if (found) {
         setResolved(found);
       } else {
-        setStatus("No registered names found");
+        setStatus(t("sybyr.receive-none"));
       }
     } catch {
       if (genRef.current !== gen) return;
       setFailed(true);
-      setStatus("Could not check this address via Nym");
+      setStatus(t("sybyr.receive-err"));
     } finally {
       if (genRef.current === gen) setBusy(false);
     }
@@ -109,7 +110,7 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
   return (
     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-8)" }}>
       <Button variant="secondary" size="small" onClick={check} busy={busy}>
-        Check my ZNS name
+        {t("sybyr.receive-check-btn")}
       </Button>
       <span
         role="status"
@@ -120,7 +121,7 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
           overflowWrap: "anywhere",
         }}
       >
-        {resolved ? hide(resolved) : status || "Sends only the selected address to the resolver via Nym."}
+        {resolved ? hide(resolved) : status || t("sybyr.receive-check-hint")}
       </span>
     </div>
   );

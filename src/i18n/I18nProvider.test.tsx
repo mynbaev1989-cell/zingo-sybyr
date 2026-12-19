@@ -90,4 +90,20 @@ describe("placeholders", () => {
     const i18n = makeI18n();
     expect(i18n.t("dashboard.scanning", { n: "42" })).toBe("Scanning 42%");
   });
+
+  it("keeps 100% EN and RU key and placeholder parity for all sybyr.* strings", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const enSybyr: Record<string, string> = require("./translations/en.json").sybyr;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const ruSybyr: Record<string, string> = require("./translations/ru.json").sybyr;
+    expect(Object.keys(ruSybyr).sort()).toEqual(Object.keys(enSybyr).sort());
+    const vars = (s: string) => [...s.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]).sort();
+    for (const [key, enVal] of Object.entries(enSybyr)) {
+      expect(enVal.trim().length).toBeGreaterThan(0);
+      expect(ruSybyr[key].trim().length).toBeGreaterThan(0);
+      expect(vars(ruSybyr[key])).toEqual(vars(enVal));
+    }
+    const i18n = makeI18n();
+    expect(i18n.t("sybyr.claim-title", { locale: "ru" })).toBe("Зарегистрировать имя .zcash");
+  });
 });

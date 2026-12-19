@@ -6,6 +6,7 @@ import RPC from "../../../rpc/rpc";
 import TextField from "../../ui/TextField";
 import { ipcRenderer, native } from "../../../electronBridge";
 import { ContextApp } from "../../../context/ContextAppState";
+import { useI18n } from "../../../i18n/i18n";
 import { clearZnsRendererCache, isBuiltinZnsEndpoint } from "../../../utils/zns";
 import { clearZnsReverseCache } from "../../../utils/znsReverse";
 import { useCopy } from "../../common/useCopy";
@@ -252,6 +253,7 @@ export const DoctorTechnicalDetails = ({
 };
 
 export function ResolverSettings({ chain, doctor }: { chain: string; doctor: MixnetDoctorHandle }) {
+  const { t } = useI18n();
   const [config, setConfig] = useState<ResolverConfig | null>(null);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -276,7 +278,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
       setConfig(saved);
       setUrl(saved.customUrl ?? "");
     } catch {
-      if (mounted.current) setError("Could not read the resolver settings");
+      if (mounted.current) setError(t("sybyr.doctor-err-read"));
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -296,7 +298,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
       setUrl(saved.customUrl ?? "");
       setConfig({ chain, customUrl: saved.customUrl, viewingKey: null });
     } catch {
-      if (mounted.current) setError("Could not save this resolver. Use a public HTTPS host on port 443.");
+      if (mounted.current) setError(t("sybyr.doctor-err-save"));
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -318,12 +320,12 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
             }
           >
             {!probe.ok
-              ? "ZNS probe failed"
+              ? t("sybyr.doctor-probe-fail")
               : probe.endpoint && !isBuiltinZnsEndpoint(probe.endpoint)
-                ? "Custom ZNS POST via Nym"
-                : "ZNS POST via Nym"}{" "}
+                ? t("sybyr.doctor-probe-custom")
+                : t("sybyr.doctor-probe-ok")}{" "}
             · {probe.rttMs} ms
-            {probe.ok && probe.syncedHeight != null && ` · Synced height ${probe.syncedHeight}`}
+            {probe.ok && probe.syncedHeight != null && t("sybyr.doctor-synced-height", { height: probe.syncedHeight })}
             {!probe.ok && probe.error && ` · ${probe.error}`}
           </span>
           <div className={styles.muted}>{probe.endpoint}</div>
@@ -331,20 +333,20 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
       )}
       {key && (
         <details className={styles.vkDetails}>
-          <summary className={styles.vkSummary}>Registry viewing key</summary>
+          <summary className={styles.vkSummary}>{t("sybyr.doctor-vk-summary")}</summary>
           <code className={styles.vkCode}>{key}</code>
         </details>
       )}
       {!config ? (
         <div>
           <Button variant="text" size="small" onClick={edit} busy={busy} disabled={doctor.running}>
-            Custom ZNS resolver
+            {t("sybyr.doctor-custom-btn")}
           </Button>
         </div>
       ) : (
         <>
           <TextField
-            label="Custom ZNS resolver URL"
+            label={t("sybyr.doctor-custom-label")}
             placeholder="https://resolver.example.org"
             mono
             tone={error ? "invalid" : config.customUrl ? "warning" : "neutral"}
@@ -360,7 +362,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
                 void save(url.trim());
               }
             }}
-            help={`Active: ${config.customUrl ?? "Default resolver"}. Only use a resolver you trust. It can change payment destinations.`}
+            help={t("sybyr.doctor-custom-help", { active: config.customUrl ?? t("sybyr.doctor-default-resolver") })}
           />
           <div className={styles.doctorActions}>
             <Button
@@ -369,7 +371,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
               disabled={!canSave}
               onClick={() => save(url.trim())}
             >
-              Save resolver
+              {t("sybyr.doctor-save-resolver")}
             </Button>
             <Button
               variant="quiet"
@@ -377,7 +379,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
               disabled={!config.customUrl || doctor.running || busy}
               onClick={() => save(null)}
             >
-              Restore default
+              {t("sybyr.doctor-restore-default")}
             </Button>
             <Button
               variant="text"
@@ -388,7 +390,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
                 setError("");
               }}
             >
-              Done
+              {t("sendscreen.done")}
             </Button>
           </div>
         </>

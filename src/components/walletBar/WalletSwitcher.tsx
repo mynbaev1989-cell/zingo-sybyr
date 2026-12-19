@@ -323,7 +323,7 @@ const WalletSwitcher = ({
                 }}
               >
                 <Icon icon={AtSignIcon} size="md" />
-                {pending ? "Check registration" : "Claim .zcash name"}
+                {pending ? t("sybyr.claim-check-registration") : t("sybyr.claim-title")}
               </button>
             )}
             <button

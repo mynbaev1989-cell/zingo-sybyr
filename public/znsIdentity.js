@@ -600,6 +600,20 @@ function createZnsIdentity(deps) {
       const treasury = status.result && status.result.treasury_address;
       // Always the live treasury, never the SDK's hard-coded registryAddress.
       if (typeof treasury !== "string" || !UA_RE[c].test(treasury)) return { ok: false, reason: "network" };
+      // When multiple independent built-in indexers exist (Mainnet), cross-check any reachable
+      // secondary built-in endpoint so a single compromised indexer cannot redirect claim funds.
+      const secondaryBuiltIns = ENDPOINTS[c].filter((ep) => ep !== status.endpoint);
+      for (const peer of secondaryBuiltIns) {
+        try {
+          const peerStatus = await postJson(peer, { jsonrpc: "2.0", id: 1, method: "status", params: {} }, opts);
+          const peerTreasury = peerStatus.result && peerStatus.result.treasury_address;
+          if (typeof peerTreasury === "string" && UA_RE[c].test(peerTreasury) && peerTreasury !== treasury) {
+            return { ok: false, reason: "network" };
+          }
+        } catch {
+          // Preserve failover when the secondary built-in indexer is unreachable.
+        }
+      }
       if (status.route === "nym" && epoch === resolverEpoch) rememberViewingKey(c, status.result);
       const found = await rpc(c, "resolve", { query: name }, opts, true);
       if (

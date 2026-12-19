@@ -396,7 +396,7 @@ const ToAddrBox = ({
   let said: React.ReactNode = null;
   let addressTone: FieldTone = "neutral";
   if (!nameQuery && spoofRisk) {
-    said = <span>Suspicious characters in recipient name. Use plain Latin letters and numbers.</span>;
+    said = <span>{t("sybyr.spoof-chars")}</span>;
     addressTone = "invalid";
   } else if (!nameQuery && addressIsValid === -1) {
     said = <span>{t(addressError ?? "send.to-invalid")}</span>;

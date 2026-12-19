@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import styles from "./NameResult.module.css";
 import Utils from "../../../utils/utils";
+import { useI18n } from "../../../i18n/i18n";
 import { detectSpoofRisk, isBuiltinZnsEndpoint, isZnsAlias, resolveZnsAlias, type ZnsRoute } from "../../../utils/zns";
 import { ServerChainNameEnum } from "../../appstate";
 
@@ -38,28 +39,29 @@ type NameResultProps = {
 
 /** The name being looked up under the recipient field, which a found one lets the user pick. */
 const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetry }) => {
+  const { t } = useI18n();
   const isCustomResolver =
     lookup.kind === "found" && Boolean(lookup.endpoint && !isBuiltinZnsEndpoint(lookup.endpoint));
   const line =
     lookup.kind === "loading"
-      ? "Looking it up…"
+      ? t("sybyr.lookup-loading")
       : lookup.kind === "missing"
         ? lookup.reason === "unsupported-chain"
-          ? "Zcash names are supported on Mainnet and Testnet only."
-          : "No one has this name yet. Check the spelling."
+          ? t("sybyr.lookup-unsupported")
+          : t("sybyr.lookup-missing")
         : lookup.kind === "failed"
           ? lookup.reason === "mixnet-unavailable"
-            ? "Nym mixnet is unavailable. Turn on Nym to look up names."
-            : "Could not look the name up right now."
-          : `${contact ? `Your contact ${contact}` : "Not in your contacts"} · ${Utils.trimToSmall(lookup.address, 6)}${
+            ? t("sybyr.lookup-nym-off")
+            : t("sybyr.lookup-failed")
+          : `${contact ? t("sybyr.lookup-your-contact", { contact }) : t("sybyr.lookup-not-contact")} · ${Utils.trimToSmall(lookup.address, 6)}${
             lookup.route === "nym"
-              ? ` · via Nym${Number.isFinite(lookup.rttMs) ? ` · ${(lookup.rttMs! / 1000).toFixed(1)}s` : ""}`
+              ? `${t("sybyr.lookup-via-nym")}${Number.isFinite(lookup.rttMs) ? ` · ${(lookup.rttMs! / 1000).toFixed(1)}s` : ""}`
               : lookup.route === "cache"
-                ? " · via cache"
+                ? t("sybyr.lookup-via-cache")
                 : lookup.route === "clearnet"
-                  ? " · clearnet"
+                  ? t("sybyr.lookup-clearnet")
                   : ""
-          }${isCustomResolver ? " · custom resolver" : ""}`;
+          }${isCustomResolver ? t("sybyr.lookup-custom") : ""}`;
   const toneClass =
     lookup.kind === "missing" || lookup.kind === "failed"
       ? styles.danger
@@ -75,7 +77,7 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
         <span>{line}</span>
         {lookup.kind === "failed" && onRetry && (
           <button type="button" className={styles.retry} onClick={onRetry}>
-            Retry
+            {t("sybyr.profile-retry")}
           </button>
         )}
       </div>
