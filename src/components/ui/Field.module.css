@@ -16,6 +16,10 @@
   color: var(--fg-muted);
 }
 
+.label > label {
+  flex-shrink: 0;
+}
+
 .control {
   position: relative;
   display: flex;
@@ -103,6 +107,7 @@ select.input {
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
   color: var(--fg-muted);
+  overflow-wrap: anywhere;
 }
 
 .helpInvalid {

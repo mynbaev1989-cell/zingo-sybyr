@@ -40,4 +40,36 @@ describe("NameResult route labels", () => {
     );
     expect(screen.getByText("Not in your contacts · u1alice · via Nym")).toBeInTheDocument();
   });
+
+  it("marks non-built-in custom resolver answers clearly while keeping built-in resolvers clean", () => {
+    const { rerender } = render(
+      <NameResult
+        lookup={{
+          kind: "found",
+          name: "alice.zcash",
+          address: "u1alice",
+          route: "nym",
+          rttMs: 1200,
+          endpoint: "https://custom.example.org/zns",
+        }}
+        onPick={onPick}
+      />,
+    );
+    expect(screen.getByText(/via Nym · 1\.2s · custom resolver/)).toBeInTheDocument();
+
+    rerender(
+      <NameResult
+        lookup={{
+          kind: "found",
+          name: "alice.zcash",
+          address: "u1alice",
+          route: "nym",
+          rttMs: 1200,
+          endpoint: "https://main.zcashnames.com",
+        }}
+        onPick={onPick}
+      />,
+    );
+    expect(screen.queryByText(/custom resolver/)).not.toBeInTheDocument();
+  });
 });

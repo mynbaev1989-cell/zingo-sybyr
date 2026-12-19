@@ -90,25 +90,36 @@ export async function lookupNames(addresses: string[], chain: string): Promise<M
 }
 
 const reverseSessionCache = new Map<string, Map<string, string>>();
+const reverseCacheListeners = new Set<() => void>();
 let reverseCacheGen = 0;
 
 /** Drop renderer-side reverse-lookup labels (e.g. after changing custom resolver). */
 export function clearZnsReverseCache(): void {
   reverseCacheGen += 1;
   reverseSessionCache.clear();
+  reverseCacheListeners.forEach((listener) => listener());
 }
 
 /** Read-only access to reverse-resolved ZNS labels for the active wallet/chain (fires zero network calls). */
 export function useCachedZnsReverse(): Map<string, string> {
   const { currentWallet } = useContext(ContextApp);
-  const scope = `${currentWallet?.id}:${currentWallet?.chain_name ?? ""}`;
-  return useMemo(() => new Map(reverseSessionCache.get(scope) ?? []), [scope]);
+  const scope = `${currentWallet?.id}:${currentWallet?.fileName ?? ""}:${currentWallet?.chain_name ?? ""}`;
+  const [labels, setLabels] = useState<Map<string, string>>(() => new Map(reverseSessionCache.get(scope) ?? []));
+  useEffect(() => {
+    setLabels(new Map(reverseSessionCache.get(scope) ?? []));
+    const onClear = () => setLabels(new Map());
+    reverseCacheListeners.add(onClear);
+    return () => {
+      reverseCacheListeners.delete(onClear);
+    };
+  }, [scope]);
+  return labels;
 }
 
 export function useZnsReverse(transfers: readonly Transfer[]) {
   const { addressesUnified, currentWallet } = useContext(ContextApp);
   const chain = currentWallet?.chain_name ?? "";
-  const scope = `${currentWallet?.id}:${chain}`;
+  const scope = `${currentWallet?.id}:${currentWallet?.fileName ?? ""}:${chain}`;
   const candidates = useMemo(() => {
     const own = addressesUnified.map((a) => a.encoded_address);
     if (!own.some((a) => matchesChain(a, chain))) return [];
@@ -123,8 +134,16 @@ export function useZnsReverse(transfers: readonly Transfer[]) {
     setLabels(new Map(reverseSessionCache.get(scope) ?? []));
     setStatus("");
     setBusy(false);
+    const onClear = () => {
+      generation.current = null;
+      setLabels(new Map());
+      setStatus("");
+      setBusy(false);
+    };
+    reverseCacheListeners.add(onClear);
     return () => {
       generation.current = null;
+      reverseCacheListeners.delete(onClear);
     };
   }, [scope]);
 
@@ -150,24 +169,28 @@ export function useZnsReverse(transfers: readonly Transfer[]) {
       for (let start = 0; start < shuffled.length; start += 20) {
         const external: string[] = [];
         for (const address of shuffled.slice(start, start + 20)) {
-          if (request !== generation.current) return;
+          if (request !== generation.current || cacheGen !== reverseCacheGen) return;
           const ownership = JSON.parse(await native.check_my_address(address));
           if (typeof ownership?.is_wallet_address !== "boolean") throw new Error("Unknown ownership");
           if (!ownership.is_wallet_address) external.push(address);
         }
-        if (request !== generation.current) return;
+        if (request !== generation.current || cacheGen !== reverseCacheGen) return;
         if (!external.length) continue;
         // Порядок запросов и случайные задержки задаёт обработчик zns:reverse.
         const batch = await lookupNames(external, chain);
-        if (request !== generation.current) return;
+        if (request !== generation.current || cacheGen !== reverseCacheGen) return;
         batch.forEach((value, address) => found.set(address, value));
         const next = new Map(found);
-        if (cacheGen === reverseCacheGen) reverseSessionCache.set(scope, next);
+        reverseSessionCache.set(scope, next);
         setLabels(next);
       }
-      if (!found.size) setStatus("No registered names found");
+      if (request === generation.current && cacheGen === reverseCacheGen && !found.size) {
+        setStatus("No registered names found");
+      }
     } catch {
-      if (request === generation.current) setStatus("Could not check all names. Check Nym and try again.");
+      if (request === generation.current && cacheGen === reverseCacheGen) {
+        setStatus("Could not check all names. Check Nym and try again.");
+      }
     } finally {
       if (request === generation.current) setBusy(false);
     }

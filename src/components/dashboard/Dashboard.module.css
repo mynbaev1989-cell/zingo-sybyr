@@ -836,6 +836,7 @@
 
 .widgetLabel {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
   color: var(--fg-muted);
@@ -843,12 +844,12 @@
   font-weight: var(--weight-semibold);
 }
 
-/* A long contact or ZNS name gives way; the shortened address stays whole. */
+/* A long contact or ZNS name gives way; the shortened address and clear button stay whole. */
 .widgetLabel > * {
   min-width: 0;
 }
 
-.widgetLabel > :last-child {
+.widgetLabel > :not(:first-child) {
   flex-shrink: 0;
 }
 

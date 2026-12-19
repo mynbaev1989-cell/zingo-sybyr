@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import styles from "./NameResult.module.css";
 import Utils from "../../../utils/utils";
-import { detectSpoofRisk, isZnsAlias, resolveZnsAlias, type ZnsRoute } from "../../../utils/zns";
+import { detectSpoofRisk, isBuiltinZnsEndpoint, isZnsAlias, resolveZnsAlias, type ZnsRoute } from "../../../utils/zns";
 import { ServerChainNameEnum } from "../../appstate";
 
 /** How long the field waits after the last keystroke before it looks a name up. */
@@ -24,7 +24,7 @@ export const nameQueryOf = (text: string): string => {
 export type NameLookup =
   | { kind: "none" }
   | { kind: "loading"; name: string }
-  | { kind: "found"; name: string; address: string; route?: ZnsRoute; rttMs?: number }
+  | { kind: "found"; name: string; address: string; route?: ZnsRoute; rttMs?: number; endpoint?: string }
   | { kind: "missing"; name: string; reason?: "unsupported-chain" }
   | { kind: "failed"; name: string; reason?: "mixnet-unavailable" | "network" };
 
@@ -38,6 +38,8 @@ type NameResultProps = {
 
 /** The name being looked up under the recipient field, which a found one lets the user pick. */
 const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetry }) => {
+  const isCustomResolver =
+    lookup.kind === "found" && Boolean(lookup.endpoint && !isBuiltinZnsEndpoint(lookup.endpoint));
   const line =
     lookup.kind === "loading"
       ? "Looking it up…"
@@ -57,14 +59,14 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
                 : lookup.route === "clearnet"
                   ? " · clearnet"
                   : ""
-          }`;
+          }${isCustomResolver ? " · custom resolver" : ""}`;
   const toneClass =
     lookup.kind === "missing" || lookup.kind === "failed"
       ? styles.danger
-      : lookup.kind === "found" && lookup.route === "nym"
-        ? styles.nym
-        : lookup.kind === "found" && lookup.route === "clearnet"
-          ? styles.warning
+      : lookup.kind === "found" && (lookup.route === "clearnet" || isCustomResolver)
+        ? styles.warning
+        : lookup.kind === "found" && lookup.route === "nym"
+          ? styles.nym
           : styles.muted;
   const body = (
     <>
@@ -117,7 +119,14 @@ export function useNameLookup(nameQuery: string, chain: ServerChainNameEnum | ""
         if (cancelled) return;
         setLookup(
           result.ok
-            ? { kind: "found", name: nameQuery, address: result.address, route: result.route, rttMs: result.rttMs }
+            ? {
+                kind: "found",
+                name: nameQuery,
+                address: result.address,
+                route: result.route,
+                rttMs: result.rttMs,
+                endpoint: result.endpoint,
+              }
             : result.reason === "mixnet-unavailable"
               ? { kind: "failed", name: nameQuery, reason: "mixnet-unavailable" }
               : result.reason === "network"

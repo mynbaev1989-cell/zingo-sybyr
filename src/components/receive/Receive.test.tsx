@@ -221,3 +221,19 @@ it("checks only the selected own UA after opt-in, never on open or for a transpa
   expect(screen.queryByText("Check my ZNS name")).toBeNull();
   expect(invoke).toHaveBeenCalledTimes(1);
 });
+
+it("masks the own resolved ZNS name when Discreet Mode is active", async () => {
+  (ipcRenderer.invoke as jest.Mock).mockReset().mockResolvedValueOnce({
+    ok: true,
+    results: { u1mine: { names: [{ name: "alma" }], route: "nym", rttMs: 900 } },
+  });
+  render(<Receive />, {
+    contextOverrides: {
+      addressesUnified: [makeUAddr("u1mine")],
+      discreet: true,
+    },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Check my ZNS name" }));
+  expect(await screen.findByText("••••")).toBeInTheDocument();
+  expect(screen.queryByText(/alma\.zcash/)).not.toBeInTheDocument();
+});

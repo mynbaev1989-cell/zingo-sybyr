@@ -129,7 +129,9 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
         )}
         {handle && (
           <div className={styles.reply} style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-            <div style={{ color: "var(--fg-warning)" }}>Reply-To: {handle}.zcash · Unverified sender-supplied name</div>
+            <div style={{ color: "var(--fg-warning)" }}>
+              Reply-To: {hide(`${handle}.zcash`)} · Unverified sender-supplied name
+            </div>
             <div>Lookup checks the destination only. Anyone can include this name.</div>
           </div>
         )}
@@ -145,7 +147,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
             </Button>
           )}
           {error && (
-            <span role="alert" style={{ color: "var(--fg-danger)" }}>
+            <span role="alert" style={{ color: "var(--fg-danger)", fontSize: "var(--text-xs)", overflowWrap: "anywhere" }}>
               {error}
             </span>
           )}

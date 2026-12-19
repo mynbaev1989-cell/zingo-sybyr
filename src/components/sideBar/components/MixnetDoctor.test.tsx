@@ -187,3 +187,16 @@ test("reads settings on demand, handles a rejection, saves and restores the defa
   await screen.findByText(/Active: Default/);
   expect(invoke).toHaveBeenLastCalledWith("zns:setResolverUrl", null, "main");
 });
+
+test("distinguishes a custom resolver probe from the built-in ZNS resolver", async () => {
+  (ipcRenderer.invoke as jest.Mock).mockResolvedValueOnce({
+    ok: true,
+    endpoint: "https://custom.example.org/zns",
+    rttMs: 410,
+    syncedHeight: 3700000,
+  });
+  show();
+  await screen.findByText("Connected");
+  fireEvent.click(screen.getByRole("button", { name: "Run diagnostics" }));
+  expect(await screen.findByText(/Custom ZNS POST via Nym · 410 ms · Synced height 3700000/)).toBeInTheDocument();
+});

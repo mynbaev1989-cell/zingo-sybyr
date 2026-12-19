@@ -9,16 +9,11 @@
   color: inherit;
   cursor: pointer;
   text-align: left;
-  transition: border-color var(--motion-fast) ease;
+  transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
 .pickButton:hover {
   border-color: var(--border-focus);
-}
-
-.pickButton:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
 }
 
 .status {

@@ -4,6 +4,7 @@ import { AddressBookEntryClass, AddressKindEnum, ServerChainNameEnum, ToAddrClas
 import Utils from "../../../utils/utils";
 import { ContextApp } from "../../../context/ContextAppState";
 import { detectSpoofRisk, isSameZnsAlias, isZnsAlias, extractZnsName } from "../../../utils/zns";
+import { canonicalZcashAddress } from "../../../utils/spoofShield";
 import { shell } from "../../../electronBridge";
 import ContactPicker from "../../common/ContactPicker";
 import ScanQrModal from "../../common/ScanQrModal";
@@ -180,8 +181,10 @@ const ToAddrBox = ({
   // screen hands over a fresh closure on every render, and the validation below
   // should rerun when what it checks changes, not when that closure does.
   const onStatusChangeRef = useRef<(status: RecipientStatusType) => void>(onStatusChange);
+  const updateToFieldRef = useRef(updateToField);
   useEffect(() => {
     onStatusChangeRef.current = onStatusChange;
+    updateToFieldRef.current = updateToField;
   });
 
   useEffect(() => {
@@ -234,6 +237,10 @@ const ToAddrBox = ({
       if (cancelled) return;
       setAddressKind(verdict.addressKind);
       setIsMemoDisabled(!verdict.memoAllowed);
+      if (verdict.addressIsValid === 1 && !verdict.memoAllowed && memoLocal !== "") {
+        setMemoLocal("");
+        updateToFieldRef.current(null, null, "");
+      }
       setAddressIsValid(verdict.addressIsValid);
       setAddressError(verdict.addressError);
       setPublicReceiver(verdict.publicReceiver);
@@ -263,12 +270,16 @@ const ToAddrBox = ({
   // never sees "Contact: Alice" when Alice belongs to a different chain.
   // Suppressed while the input looks like a ZNS alias that's about to resolve —
   // otherwise the badge briefly shows "Contact: …" and then flips to "ZNS: …".
-  const getContactLabel = (addr: string): string | null => {
+  const getContactLabel = (addr: string, excludeZns: boolean): string | null => {
     if (!addr || isZnsAlias(addr)) return null;
-    const onChain = addressBook.filter((ab: AddressBookEntryClass) => ab.chain === serverChainName);
-    return addressName(onChain, addr) || null;
+    const target = canonicalZcashAddress(addr);
+    const onChain = addressBook.filter(
+      (ab: AddressBookEntryClass) => ab.chain === serverChainName && (!excludeZns || !ab.znsAlias),
+    );
+    const direct = onChain.find((ab: AddressBookEntryClass) => canonicalZcashAddress(ab.address) === target);
+    return direct?.label || addressName(onChain, addr) || null;
   };
-  const contactLabel = getContactLabel(toLocal);
+  const contactLabel = getContactLabel(toLocal, Boolean(znsAlias));
   // A contact saved before contacts stored the address still holds the alias,
   // matched by the name rather than the text typed, so "pepe.zcash" is still
   // recognised when the user writes "pepe.zec".
@@ -356,7 +367,11 @@ const ToAddrBox = ({
   // The label's tag says who or what the address is; the help line under the
   // field says what paying it means.
   const tag: React.ReactNode = showZns ? (
-    <Badge tone="zns" title={znsAlias} style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}>
+    <Badge
+      tone="zns"
+      title={znsAlias}
+      style={{ display: "inline-block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}
+    >
       ZNS · {znsAlias}
     </Badge>
   ) : shownContactLabel ? (
@@ -508,7 +523,13 @@ const ToAddrBox = ({
           lookup={lookup}
           contact={
             lookup.kind === "found"
-              ? zcashContacts.find((ab: AddressBookEntryClass) => ab.address === lookup.address)?.label
+              ? (zcashContacts.find((ab: AddressBookEntryClass) =>
+                  isSameZnsAlias(ab.znsAlias ?? ab.address, lookup.name),
+                )?.label ??
+                zcashContacts.find(
+                  (ab: AddressBookEntryClass) =>
+                    !ab.znsAlias && canonicalZcashAddress(ab.address) === canonicalZcashAddress(lookup.address),
+                )?.label)
               : undefined
           }
           onPick={pickName}

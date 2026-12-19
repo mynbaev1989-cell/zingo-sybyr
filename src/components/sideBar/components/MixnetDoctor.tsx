@@ -6,7 +6,7 @@ import RPC from "../../../rpc/rpc";
 import TextField from "../../ui/TextField";
 import { ipcRenderer, native } from "../../../electronBridge";
 import { ContextApp } from "../../../context/ContextAppState";
-import { clearZnsRendererCache } from "../../../utils/zns";
+import { clearZnsRendererCache, isBuiltinZnsEndpoint } from "../../../utils/zns";
 import { clearZnsReverseCache } from "../../../utils/znsReverse";
 import { useCopy } from "../../common/useCopy";
 import {
@@ -279,10 +279,11 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
     setError("");
     try {
       const saved = await ipcRenderer.invoke("zns:setResolverUrl", value, chain);
-      if (!mounted.current) return;
       if (!saved?.ok) throw new Error();
+      // Always drop renderer caches once main persists the resolver change, even if the modal unmounts mid-flight.
       clearZnsRendererCache();
       clearZnsReverseCache();
+      if (!mounted.current) return;
       doctor.clearProbe();
       setUrl(saved.customUrl ?? "");
       setConfig({ chain, customUrl: saved.customUrl, viewingKey: null });
@@ -299,8 +300,21 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
     <div className={styles.znsBlock}>
       {probe && (
         <div className={styles.stepValue} role="status">
-          <span className={probe.ok ? styles.ok : styles.bad}>
-            {probe.ok ? "ZNS POST via Nym" : "ZNS probe failed"} · {probe.rttMs} ms
+          <span
+            className={
+              !probe.ok
+                ? styles.bad
+                : probe.endpoint && !isBuiltinZnsEndpoint(probe.endpoint)
+                  ? styles.warn
+                  : styles.ok
+            }
+          >
+            {!probe.ok
+              ? "ZNS probe failed"
+              : probe.endpoint && !isBuiltinZnsEndpoint(probe.endpoint)
+                ? "Custom ZNS POST via Nym"
+                : "ZNS POST via Nym"}{" "}
+            · {probe.rttMs} ms
             {probe.ok && probe.syncedHeight != null && ` · Synced height ${probe.syncedHeight}`}
             {!probe.ok && probe.error && ` · ${probe.error}`}
           </span>
@@ -325,7 +339,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
             label="Custom ZNS resolver URL"
             placeholder="https://resolver.example.org"
             mono
-            tone={error ? "invalid" : "neutral"}
+            tone={error ? "invalid" : config.customUrl ? "warning" : "neutral"}
             value={url}
             disabled={busy || doctor.running}
             onChange={(event) => {

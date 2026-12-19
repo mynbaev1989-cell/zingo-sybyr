@@ -28,14 +28,17 @@
   color: var(--fg-muted);
 }
 
-/* Four recipients show, then the list scrolls. */
+/* Single recipient stays unclipped so Spoof Shield warnings remain visible; batches scroll. */
 .recipients {
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  max-height: 178px;
   margin: 0 calc(var(--space-4) * -1) var(--space-8);
   padding: 0 var(--space-4);
+}
+
+.recipientsScroll {
+  max-height: 178px;
   overflow-y: auto;
 }
 
@@ -71,12 +74,14 @@
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
 }
 
 .recipientLine {
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
   color: var(--fg-muted);
+  overflow-wrap: anywhere;
 }
 
 .address {
@@ -166,6 +171,7 @@
   background: var(--bg-warning);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
+  overflow-wrap: anywhere;
 }
 
 .znsDiffTitle {
@@ -254,6 +260,7 @@
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   color: var(--fg-muted);
+  overflow-wrap: anywhere;
 }
 
 .steps {

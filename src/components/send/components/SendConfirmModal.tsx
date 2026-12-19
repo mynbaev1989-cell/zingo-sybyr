@@ -14,6 +14,7 @@ import Utils from "../../../utils/utils";
 import { useCopy } from "../../common/useCopy";
 import { extractZnsName, isSameZnsAlias, lookupZcashMeProfile, type ZnsProfileResult } from "../../../utils/zns";
 import {
+  canonicalZcashAddress,
   detectAddressPoisoning,
   summarizePriorPayments,
   type AddressPoisoningMatch,
@@ -205,7 +206,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
       .map((recipient: ToAddrClass) => ({
         id: recipient.id,
         name: znsAliasOf(recipient),
-        address: recipient.to,
+        address: canonicalZcashAddress(recipient.to),
       }))
       .filter((row) => !!row.name),
   );
@@ -261,7 +262,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     return (
       !!znsAliasOf(recipient) &&
       result?.ok === true &&
-      (result.addressMismatch || result.profile.address !== recipient.to)
+      (result.addressMismatch || canonicalZcashAddress(result.profile.address) !== canonicalZcashAddress(recipient.to))
     );
   });
   const profileCloneWarnings = recipients.filter((recipient: ToAddrClass) => {
@@ -415,6 +416,8 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
 
   useEffect(() => {
     let cancelled: boolean = false;
+    setPrivacyLevels([]);
+    setNonShieldedRecipients([]);
     (async () => {
       const [levels, nonShielded] = await Promise.all([
         Promise.all(recipients.map((toaddr: ToAddrClass) => getPrivacyLevel(toaddr, sendingTotal))),
@@ -463,12 +466,17 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
           onChain(entry) && isSameZnsAlias(entry.znsAlias ?? entry.address, toaddr.znsAlias),
       );
       if (byAlias) return byAlias.label;
+      const target = canonicalZcashAddress(toaddr.to);
       const byPlainAddress = addressBook?.find(
-        (entry: AddressBookEntryClass) => onChain(entry) && !entry.znsAlias && entry.address === toaddr.to,
+        (entry: AddressBookEntryClass) =>
+          onChain(entry) && !entry.znsAlias && canonicalZcashAddress(entry.address) === target,
       );
       return byPlainAddress?.label || toaddr.znsAlias;
     }
-    return addressBook?.find((entry: AddressBookEntryClass) => onChain(entry) && entry.address === toaddr.to)?.label;
+    const target = canonicalZcashAddress(toaddr.to);
+    return addressBook?.find(
+      (entry: AddressBookEntryClass) => onChain(entry) && canonicalZcashAddress(entry.address) === target,
+    )?.label;
   };
 
   const nymOn: boolean = mixnetView.statusKey !== "mixnet.status.off";
@@ -482,6 +490,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   const confirmSend = async () => {
     if (
       authorizingRef.current ||
+      phase.kind !== "review" ||
       !feeQuoted ||
       profileVerificationPending ||
       replyToMemoTooLong ||
@@ -492,50 +501,57 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     authorizingRef.current = true;
     const walletIdAtClick = walletIdRef.current;
     setAuthorizing(true);
-    let authorized: boolean = false;
+    let sendJson: SendManyJsonType[] | null = null;
+    let since = 0;
     try {
-      authorized = !!(await ipcRenderer.invoke("spend:authorize"));
+      let authorized = false;
+      try {
+        authorized = !!(await ipcRenderer.invoke("spend:authorize"));
+      } catch {
+        authorized = false;
+      }
+      // Never spend if the modal closed or the active wallet changed while waiting for OS unlock.
+      if (!isOpenRef.current || walletIdRef.current !== walletIdAtClick) {
+        return;
+      }
+      if (!authorized) {
+        showSnackbar(t("send.not-authorized"));
+        return;
+      }
+      let resolvedNonShielded: boolean[] = nonShieldedRecipients;
+      if (replyToTag) {
+        resolvedNonShielded = await Promise.all(
+          recipients.map(async (recipient: ToAddrClass) =>
+            isNonShieldedAddressInfo(await Utils.getAddressInfo(recipient.to, currentChainName)),
+          ),
+        );
+        if (!isOpenRef.current || walletIdRef.current !== walletIdAtClick) {
+          return;
+        }
+      }
+      sendJson = getSendManyJSON(
+        sendPageState,
+        replyToTag,
+        (index: number) => !resolvedNonShielded[index],
+      );
+      const first: ToAddrClass = recipients[0];
+      setSent({
+        total: recipientsTotal,
+        who:
+          recipients.length > 1
+            ? t("sendscreen.recipients-many", { n: recipients.length })
+            : nameOf(first) || Utils.trimToSmall(first.to, 8),
+        count: recipients.length,
+        nymOn,
+      });
+      since = nowSeconds();
+      setCreating(true);
+      setPhase({ kind: "sending", since });
     } finally {
       authorizingRef.current = false;
       setAuthorizing(false);
     }
-    // Never spend if the modal closed or the active wallet changed while waiting for OS unlock.
-    if (!isOpenRef.current || walletIdRef.current !== walletIdAtClick) {
-      return;
-    }
-    if (!authorized) {
-      showSnackbar(t("send.not-authorized"));
-      return;
-    }
-    let resolvedNonShielded: boolean[] = nonShieldedRecipients;
-    if (replyToTag) {
-      resolvedNonShielded = await Promise.all(
-        recipients.map(async (recipient: ToAddrClass) =>
-          isNonShieldedAddressInfo(await Utils.getAddressInfo(recipient.to, currentChainName)),
-        ),
-      );
-      if (!isOpenRef.current || walletIdRef.current !== walletIdAtClick) {
-        return;
-      }
-    }
-    const sendJson: SendManyJsonType[] = getSendManyJSON(
-      sendPageState,
-      replyToTag,
-      (index: number) => privacyLevels[index] !== "Deshielded" && !resolvedNonShielded[index],
-    );
-    const first: ToAddrClass = recipients[0];
-    setSent({
-      total: recipientsTotal,
-      who:
-        recipients.length > 1
-          ? t("sendscreen.recipients-many", { n: recipients.length })
-          : nameOf(first) || Utils.trimToSmall(first.to, 8),
-      count: recipients.length,
-      nymOn,
-    });
-    const since: number = nowSeconds();
-    setCreating(true);
-    setPhase({ kind: "sending", since });
+    if (!sendJson) return;
     try {
       const result: string = await sendTransaction(sendJson);
       const txids: string[] = (result ?? "")
@@ -630,7 +646,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
           </div>
         </div>
 
-        <div className={styles.recipients}>
+        <div className={single ? styles.recipients : `${styles.recipients} ${styles.recipientsScroll}`}>
           {recipients.map((toaddr: ToAddrClass, index: number) => (
             <RecipientSummary
               key={toaddr.id}
@@ -658,7 +674,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
             <Checkbox
               checked={includeZnsReplyTo}
               onChange={(event) => setIncludeZnsReplyTo(event.target.checked)}
-              label={<>Include my ZNS Reply-To (<span style={{ overflowWrap: "anywhere" }}>{replyToName}</span>)</>}
+              label={<span style={{ overflowWrap: "anywhere" }}>Include my ZNS Reply-To ({replyToName})</span>}
             />
             <div className={styles.replyToHelp}>Adds sybyr:{replyToName} to the transaction memo. Off by default.</div>
             {replyToMemoTooLong && (
@@ -912,7 +928,7 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
   priorPayments,
   poisoningMatch,
 }) => {
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   // One press reveals the whole address and copies it, the gesture the
   // transfer detail and the address book already use.
   const [expandAddress, setExpandAddress] = useState<boolean>(false);
@@ -921,7 +937,7 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
   const memoText: string = `${toaddr.memo ?? ""}${toaddr.memoReplyTo ?? ""}`;
   const priorDate: string =
     priorPayments && priorPayments.lastTime > 0
-      ? new Intl.DateTimeFormat(language, { month: "short", day: "numeric" }).format(
+      ? new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(
           new Date(priorPayments.lastTime * 1000),
         )
       : "";

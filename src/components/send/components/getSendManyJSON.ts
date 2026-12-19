@@ -25,7 +25,9 @@ export function recipientsToSendManyJSON(
   allowReplyToIndex?: (index: number) => boolean,
 ): SendManyJsonType[] {
   return toaddrs.flatMap((to: ToAddrClass, index: number) => {
-    const existingMemo: string = (to.memo || "") + (to.memoReplyTo || "");
+    const existingMemo: string = SHIELDED_MEMO_ADDR_RE.test(to.to || "")
+      ? (to.memo || "") + (to.memoReplyTo || "")
+      : "";
     const shouldTag =
       Boolean(replyToTag) && canCarryReplyToMemo(to) && (!allowReplyToIndex || allowReplyToIndex(index));
     const taggedMemo: string = shouldTag ? `${replyToTag}${existingMemo ? `\n${existingMemo}` : ""}` : existingMemo;

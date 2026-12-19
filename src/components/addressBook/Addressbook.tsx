@@ -6,6 +6,7 @@ import Utils from "../../utils/utils";
 import { ContextApp } from "../../context/ContextAppState";
 import { useI18n } from "../../i18n/i18n";
 import { isSameZnsAlias, isZnsAlias, resolveZnsAlias } from "../../utils/zns";
+import { canonicalZcashAddress } from "../../utils/spoofShield";
 import { refreshZnsContacts, type ZnsContactRefreshResult } from "./refreshZnsContacts";
 import {
   canonicalChainAddress,
@@ -377,10 +378,12 @@ const AddressBook: React.FC<AddressBookProps> = ({
         return { _addressError: error, _addressKind: undefined, _isZns: false };
       }
       // By the name, not the text: the same registration through the other suffix is the same contact.
+      const resolvedCanonical = canonicalZcashAddress(result.address);
       const dup = others.find(
         (entry) =>
-          isSameZnsAlias(entry.znsAlias ?? entry.address, address) ||
-          (entry.address === result.address && entry.chain === currentChain),
+          entry.chain === currentChain &&
+          (isSameZnsAlias(entry.znsAlias ?? entry.address, address) ||
+            canonicalZcashAddress(entry.address) === resolvedCanonical),
       );
       return {
         _addressError: duplicateError(dup),
@@ -399,7 +402,20 @@ const AddressBook: React.FC<AddressBookProps> = ({
     let _addressError: string | null =
       address === "" || _addressKind !== undefined ? null : t("addressbook.invalid-address");
     if (!_addressError && saplingOnly) _addressError = t("addressbook.no-sapling");
-    if (!_addressError) _addressError = duplicateError(others.find((entry) => entry.address === address));
+    if (!_addressError) {
+      const targetCanonical = canonicalZcashAddress(address);
+      const keepSharedOnEdit =
+        !!editing && canonicalZcashAddress(editing.address) === targetCanonical && (editing.chain ?? currentChain) === currentChain;
+      if (!keepSharedOnEdit) {
+        _addressError = duplicateError(
+          others.find(
+            (entry) =>
+              (entry.chain ?? currentChain) === currentChain &&
+              canonicalZcashAddress(entry.address) === targetCanonical,
+          ),
+        );
+      }
+    }
     return { _addressError, _addressKind, _isZns: false };
   };
 
@@ -597,7 +613,13 @@ const AddressBook: React.FC<AddressBookProps> = ({
                 onClick={() => {
                   znsRefreshReview.updates.forEach(({ entry, address }) => {
                     const live = addressBook.find(
-                      (item) => item.label === entry.label && (item.chain ?? currentChain) === (entry.chain ?? currentChain),
+                      (item) =>
+                        !item.own &&
+                        item.label === entry.label &&
+                        (item.chain ?? currentChain) === (entry.chain ?? currentChain) &&
+                        (item.swapChain ?? ZEC_SWAP_CHAIN) === ZEC_SWAP_CHAIN &&
+                        item.znsAlias === entry.znsAlias &&
+                        canonicalZcashAddress(item.address) === canonicalZcashAddress(entry.address),
                     );
                     if (!live) return;
                     editAddressBookEntry(

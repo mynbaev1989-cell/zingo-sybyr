@@ -88,14 +88,15 @@ const WalletSwitcher = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!claimOpen && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+      const modalOpen = document.body.classList.contains("ReactModal__Body--open");
+      if (!claimOpen && !renaming && !modalOpen && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen((o) => !o);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [claimOpen]);
+  }, [claimOpen, renaming]);
 
   useEffect(() => {
     if (!open) setMenuFor(null);

@@ -25,7 +25,7 @@ const MIN_ADDRESS_LEN = 24;
 const MIN_BODY_LEN = 16;
 const EDGE_CHARS = 5;
 
-const BECH32_PREFIX_RE = /^(utest1|u1|ztestsapling1|zs1|textest1|tex1)/i;
+const BECH32_PREFIX_RE = /^(utest1|uregtest1|u1|ztestsapling1|zregtestsapling1|zs1|textest1|tex1)/i;
 const BASE58_PREFIX_RE = /^(t1|t3|tm)/;
 
 type SplitAddress = { prefix: string; body: string; canonical: string };
@@ -49,10 +49,16 @@ function splitAddress(address: string): SplitAddress | null {
   return null;
 }
 
-function canonicalAddress(address: string): string {
+/**
+ * Canonicalizes Bech32/Bech32m Zcash addresses to lowercase (ZIP-316 QR codes may
+ * be uppercase) while keeping Base58 transparent addresses case-sensitive.
+ */
+export function canonicalZcashAddress(address: string): string {
   const trimmed = address.trim();
   return BECH32_PREFIX_RE.test(trimmed) ? trimmed.toLowerCase() : trimmed;
 }
+
+const canonicalAddress = canonicalZcashAddress;
 
 function isLookalikeAddress(a: SplitAddress, rawB: string): boolean {
   const b = splitAddress(rawB);

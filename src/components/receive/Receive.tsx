@@ -12,6 +12,7 @@ import Utils from "../../utils/utils";
 import { lookupNames, matchesChain } from "../../utils/znsReverse";
 import { matchesAllWords } from "../../utils/textSearch";
 import { useI18n } from "../../i18n/i18n";
+import { useDiscreet } from "../common/useDiscreet";
 import { useSwapAddresses } from "../swap/useSwapAddresses";
 import SwapDetailModal from "../swap/SwapDetailModal";
 import { swapPair, type SwapRecordType } from "../../swap";
@@ -56,14 +57,17 @@ type ReceiveProps = {
 };
 
 function OwnName({ address, chain }: { address: string; chain: string }) {
+  const { hide } = useDiscreet();
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState("");
+  const [resolved, setResolved] = useState("");
+  const [status, setStatus] = useState("");
   const [failed, setFailed] = useState(false);
   const genRef = React.useRef(0);
   React.useEffect(() => {
     genRef.current += 1;
     setBusy(false);
-    setResult("");
+    setResolved("");
+    setStatus("");
     setFailed(false);
     return () => {
       genRef.current += 1;
@@ -73,16 +77,22 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
   const check = async () => {
     const gen = ++genRef.current;
     setBusy(true);
-    setResult("");
+    setResolved("");
+    setStatus("");
     setFailed(false);
     try {
       const labels = await lookupNames([address], chain);
       if (genRef.current !== gen) return;
-      setResult(labels.get(address) ?? "No registered names found");
+      const found = labels.get(address);
+      if (found) {
+        setResolved(found);
+      } else {
+        setStatus("No registered names found");
+      }
     } catch {
       if (genRef.current !== gen) return;
       setFailed(true);
-      setResult("Could not check this address via Nym");
+      setStatus("Could not check this address via Nym");
     } finally {
       if (genRef.current === gen) setBusy(false);
     }
@@ -90,9 +100,9 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
 
   const toneColor = failed
     ? "var(--fg-danger)"
-    : result.includes("clearnet")
+    : resolved.includes("clearnet")
       ? "var(--fg-warning)"
-      : result.includes("via Nym")
+      : resolved.includes("via Nym")
         ? "var(--fg-nym)"
         : "var(--fg-muted)";
 
@@ -110,7 +120,7 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
           overflowWrap: "anywhere",
         }}
       >
-        {result || "Sends only the selected address to the resolver via Nym."}
+        {resolved ? hide(resolved) : status || "Sends only the selected address to the resolver via Nym."}
       </span>
     </div>
   );

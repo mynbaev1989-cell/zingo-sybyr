@@ -838,6 +838,79 @@ describe("SendConfirmModal review", () => {
       });
       expect(screen.getByRole("alert")).toHaveTextContent(/Address poisoning warning: starts and ends like Alice/i);
     });
+
+    it("prevents double-spend re-entrancy when Confirm is double-clicked with Reply-To enabled", async () => {
+      let resolveParse!: (value: string) => void;
+      const pendingParse = new Promise<string>((resolve) => {
+        resolveParse = resolve;
+      });
+      (ipcRenderer.invoke as jest.Mock).mockResolvedValue(true);
+      (native.parse_address as jest.Mock).mockImplementation(() => pendingParse);
+      const sendTransaction = jest.fn().mockResolvedValue("txid-once");
+      const namedWallet = { ...mainnetWallet, alias: "zingosybyr.zcash" };
+
+      render(<SendConfirmModal {...makeProps({ sendTransaction })} />, {
+        contextOverrides: { currentWallet: namedWallet },
+      });
+      fireEvent.click(screen.getByRole("checkbox", { name: /Include my ZNS Reply-To/i }));
+      const confirmBtn = screen.getByRole("button", { name: /Confirm & send/ });
+      fireEvent.click(confirmBtn);
+      await waitFor(() => expect(ipcRenderer.invoke).toHaveBeenCalledWith("spend:authorize"));
+      // Second click while Reply-To address inspection is still in flight must be ignored.
+      fireEvent.click(confirmBtn);
+
+      resolveParse(
+        JSON.stringify({
+          status: "success",
+          chain_name: ServerChainNameEnum.mainChainName,
+          address_kind: "unified",
+          receivers_available: ["orchard"],
+        }),
+      );
+      await waitFor(() => expect(sendTransaction).toHaveBeenCalledTimes(1));
+    });
+
+    it("enforces Attack A3 mismatch-lock for an uppercase Bech32m QR address matching a saved ZNS contact", async () => {
+      const znsAddress = "u1znsregistrysavedcontact000000";
+      const profileAddress = "u1profilemismatchcontact0000000";
+      const savedContact = new AddressBookEntryClass(
+        "Alice (alice.zcash)",
+        znsAddress,
+        ServerChainNameEnum.mainChainName,
+        "ZEC",
+        "alice.zcash",
+      );
+      (ipcRenderer.invoke as jest.Mock).mockImplementation(async (channel: string) => {
+        if (channel === "zns:profile") {
+          return {
+            ok: true,
+            profile: {
+              username: "alice",
+              displayName: "Alice",
+              address: profileAddress,
+              addressVerified: true,
+              znsActive: true,
+              isSuffixedClone: false,
+              lastVerifiedAt: null,
+              bio: null,
+              location: null,
+              avatarDataUri: null,
+              links: [],
+            },
+            addressMismatch: true,
+            verdict: "address-mismatch",
+            route: "nym",
+            rttMs: 12,
+          };
+        }
+        return true;
+      });
+      render(<SendConfirmModal {...makeProps({ toaddr: { to: znsAddress.toUpperCase(), znsAlias: "" } })} />, {
+        contextOverrides: { currentWallet: mainnetWallet, addressBook: [savedContact] },
+      });
+      expect(await screen.findByText(/Address mismatch\. ZNS remains the payment source\./i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Confirm & send/ })).toBeDisabled();
+    });
   });
 
   it("Tests that the fee, the privacy, the route and the total are stated once", () => {

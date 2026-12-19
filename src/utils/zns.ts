@@ -37,8 +37,20 @@ export function detectSpoofRisk(value: string): boolean {
   return SPOOF_CHAR_RE.test(value);
 }
 
+const BUILTIN_ZNS_ENDPOINTS = new Set([
+  "https://main.zcashnames.com",
+  "https://light.zcash.me/zns-mainnet",
+  "https://light.zcash.me/zns-testnet",
+]);
+
+/** True when `endpoint` is one of Sybyr's built-in ZNS resolver URLs (trailing slash ignored). */
+export function isBuiltinZnsEndpoint(endpoint?: string | null): boolean {
+  if (!endpoint) return true;
+  return BUILTIN_ZNS_ENDPOINTS.has(endpoint.trim().replace(/\/+$/, ""));
+}
+
 const CACHE_TTL_MS = 5 * 60 * 1000;
-type CacheEntry = { address: string | null; expiresAt: number };
+type CacheEntry = { address: string | null; endpoint?: string; expiresAt: number };
 const cache: Map<string, CacheEntry> = new Map();
 
 export type ZnsRoute = "nym" | "clearnet" | "cache";
@@ -140,7 +152,7 @@ export async function resolveZnsAlias(
   const cached = cache.get(cacheKey);
   if (!fresh && cached && cached.expiresAt > Date.now()) {
     return cached.address
-      ? { ok: true, address: cached.address, route: "cache" }
+      ? { ok: true, address: cached.address, route: "cache", ...(cached.endpoint ? { endpoint: cached.endpoint } : {}) }
       : { ok: false, reason: "not-found", route: "cache" };
   }
 
@@ -169,7 +181,7 @@ export async function resolveZnsAlias(
   // or transient network errors so route provenance stays honest.
   if (generation !== cacheGeneration) return result;
   if (result?.ok && result.route !== "clearnet") {
-    cache.set(cacheKey, { address: result.address, expiresAt: Date.now() + CACHE_TTL_MS });
+    cache.set(cacheKey, { address: result.address, endpoint: result.endpoint, expiresAt: Date.now() + CACHE_TTL_MS });
   } else if (result && !result.ok && result.reason === "not-found" && result.route !== "clearnet") {
     cache.set(cacheKey, { address: null, expiresAt: Date.now() + CACHE_TTL_MS });
   }

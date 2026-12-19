@@ -117,7 +117,7 @@ const ContactRow: React.FC<ContactRowProps> = ({ item, showNetwork, onShowQr, on
             <Badge
               tone="zns"
               title={item.znsAlias}
-              style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}
+              style={{ display: "inline-block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}
             >
               {t("addressbook.zns-tag", { alias: item.znsAlias })}
             </Badge>

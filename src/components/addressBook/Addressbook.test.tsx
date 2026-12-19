@@ -945,4 +945,28 @@ describe("AddressBook — editing and deleting", () => {
     });
     expect(screen.getByRole("button", { name: "Send ZEC to Alice" })).toHaveTextContent("Send");
   });
+
+  it("allows saving the same ZNS name on Mainnet when it already exists on Testnet", async () => {
+    mockResolveImpl = jest.fn(async () => ({ ok: true, address: "u1mainalice" }));
+    (native.parse_address as jest.Mock).mockResolvedValue(
+      JSON.stringify({ status: "success", address_kind: "unified", chain_name: "main" }),
+    );
+    const testnetAlice = new AddressBookEntryClass(
+      "Alice Test",
+      "utest1alice",
+      ServerChainNameEnum.testChainName,
+      "ZEC",
+      "alice.zcash",
+    );
+    render(<AddressBook {...baseProps} />, {
+      contextOverrides: {
+        addressBook: [testnetAlice],
+        currentWallet: { id: 1, chain_name: ServerChainNameEnum.mainChainName } as any,
+      },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: /label/i }), { target: { value: "Alice Main" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /address/i }), { target: { value: "alice.zcash" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: /^add contact$/i })).not.toBeDisabled());
+    expect(screen.queryByText("Duplicate address")).not.toBeInTheDocument();
+  });
 });

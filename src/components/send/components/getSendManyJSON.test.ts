@@ -109,6 +109,15 @@ describe("transaction with short memo", () => {
     expect(result[2].memo).toBe("sybyr:alice\nhi");
   });
 
+  it("drops stale memos on transparent or TEX recipients so zingolib never rejects the send", () => {
+    const result = recipientsToSendManyJSON([
+      { to: "t1Transparent00000000000000000000000", amount: 1, memo: "stale", memoReplyTo: "" } as ToAddrClass,
+      { to: "tex1transparentonly00000000000000000", amount: 1, memo: "stale2", memoReplyTo: "" } as ToAddrClass,
+    ]);
+    expect(result[0].memo).toBeUndefined();
+    expect(result[1].memo).toBeUndefined();
+  });
+
   it("handles memo at exactly 512 bytes without splitting", () => {
     const memo = "a".repeat(512);
     const result = getSendManyJSON(makePageState({ memo }));

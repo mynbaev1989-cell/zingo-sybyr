@@ -131,4 +131,15 @@ describe("recheckZnsContacts", () => {
     expect(result.moved).toEqual([{ id: carolPayment.id, alias: "carol.zcash", address: "u1carolnew" }]);
     expect(result.gone).toEqual([]);
   });
+
+  it("matches a saved ZNS contact when an uppercase Bech32m QR address is entered", async () => {
+    const upperRow = row("U1OLD");
+    const resolve = jest.fn(async () => ({ ok: true as const, address: "u1new", route: "nym" as const }));
+
+    const result = await recheckZnsContacts([upperRow], [pepe], MAIN, resolve);
+
+    expect(resolve).toHaveBeenCalledWith("pepe.zec", MAIN);
+    expect(result.checks[upperRow.id]).toEqual({ kind: "changed", alias: "pepe.zec", previous: "u1old" });
+    expect(result.moved).toEqual([{ id: upperRow.id, alias: "pepe.zec", address: "u1new" }]);
+  });
 });

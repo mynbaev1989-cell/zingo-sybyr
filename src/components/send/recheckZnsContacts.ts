@@ -1,4 +1,5 @@
 import { AddressBookEntryClass, ServerChainNameEnum, ToAddrClass } from "../appstate";
+import { canonicalZcashAddress } from "../../utils/spoofShield";
 import { isSameZnsAlias, resolveZnsAlias } from "../../utils/zns";
 import type { ZnsResolveResult } from "../../utils/zns";
 import { matchesChain } from "../../utils/znsReverse";
@@ -37,7 +38,10 @@ export const znsContactFor = (
       (entry) => entry.chain === chain && !!entry.znsAlias && isSameZnsAlias(entry.znsAlias, toaddr.znsAlias),
     );
   }
-  return addressBook.find((entry) => entry.chain === chain && !!entry.znsAlias && entry.address === toaddr.to);
+  const target = canonicalZcashAddress(toaddr.to);
+  return addressBook.find(
+    (entry) => entry.chain === chain && !!entry.znsAlias && canonicalZcashAddress(entry.address) === target,
+  );
 };
 
 /**
@@ -86,10 +90,13 @@ export const recheckZnsContacts = async (
     const answer = answers.get(alias);
     const previous = contact ? contact.address : toaddr.to;
     if (answer?.ok && answer.route !== "clearnet" && matchesChain(answer.address, chain)) {
-      if (answer.address !== previous) {
+      const answerCanonical = canonicalZcashAddress(answer.address);
+      if (answerCanonical !== canonicalZcashAddress(previous)) {
         result.checks[toaddr.id] = { kind: "changed", alias, previous };
       }
-      if (answer.address !== toaddr.to) result.moved.push({ id: toaddr.id, alias, address: answer.address });
+      if (answerCanonical !== canonicalZcashAddress(toaddr.to)) {
+        result.moved.push({ id: toaddr.id, alias, address: answer.address });
+      }
     } else if (answer && !answer.ok && answer.reason === "not-found") {
       if (!result.gone.includes(alias)) result.gone.push(alias);
     } else {
