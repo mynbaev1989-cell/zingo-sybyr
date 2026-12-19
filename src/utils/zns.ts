@@ -13,8 +13,8 @@
 import { ServerChainNameEnum } from "../components/appstate";
 import { ipcRenderer } from "../electronBridge";
 
-// Names must be [a-z0-9]{1,62} per the ZNS protocol.
-const ZNS_NAME_RE = /^[a-z0-9]{1,62}$/;
+// Names must be [a-z0-9]{1,63} per the ZNS protocol.
+const ZNS_NAME_RE = /^[a-z0-9]{1,63}$/;
 
 // The suffix is ours, not the protocol's: a registration is the bare name
 // and the rules forbid a dot inside it, so the registry never sees
@@ -28,7 +28,7 @@ const ZNS_NAME_RE = /^[a-z0-9]{1,62}$/;
 // These two earn their place by being in circulation — .zcash from
 // zcashnames itself, .zec from Edge, which hands out names in that form —
 // so someone typing one is asking for a name. Nothing else is.
-const ZNS_ALIAS_RE = /^([a-z0-9]{1,62})\.(?:zcash|zec)$/i;
+const ZNS_ALIAS_RE = /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i;
 
 const SPOOF_CHAR_RE = /[^\x20-\x7E]|[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/;
 
@@ -113,7 +113,7 @@ export function labelWithZnsAlias(label: string, alias: string): string {
  * holds exactly one: "Pepe (pepe.zec)" gives "pepe.zec".
  */
 export function znsAliasInLabel(label: string): string | null {
-  const found = [...label.matchAll(/\(([a-z0-9]{1,62}\.(?:zcash|zec))\)/gi)];
+  const found = [...label.matchAll(/\(([a-z0-9]{1,63}\.(?:zcash|zec))\)/gi)];
   if (found.length !== 1 || !label.trim().endsWith(found[0][0])) return null;
   return found[0][1].toLowerCase();
 }
@@ -126,18 +126,22 @@ export function znsAliasInLabel(label: string): string | null {
 export async function resolveZnsAlias(
   aliasOrName: string,
   chain: ServerChainNameEnum | "",
-  { fresh = false }: { fresh?: boolean } = {},
+  { fresh = false, allowClearnet }: { fresh?: boolean; allowClearnet?: boolean } = {},
 ): Promise<ZnsResolveResult> {
   const bare = aliasOrName.includes(".") ? extractZnsName(aliasOrName) : aliasOrName.trim().toLowerCase();
   if (!bare || !ZNS_NAME_RE.test(bare)) return { ok: false, reason: "invalid-name" };
 
-  const cacheKey = `${chain}:${bare}`;
+  const cacheKey = `${chain}:${bare}:clearnet-${allowClearnet === true}`;
   const cached = cache.get(cacheKey);
   if (!fresh && cached && cached.expiresAt > Date.now()) {
-    return cached.address ? { ok: true, address: cached.address } : { ok: false, reason: "not-found" };
+    return cached.address
+      ? { ok: true, address: cached.address, route: "cache" }
+      : { ok: false, reason: "not-found", route: "cache" };
   }
 
-  const result: ZnsResolveResult = await ipcRenderer.invoke("zns:resolve", bare, chain);
+  const result: ZnsResolveResult = await (allowClearnet === undefined
+    ? ipcRenderer.invoke("zns:resolve", bare, chain)
+    : ipcRenderer.invoke("zns:resolve", bare, chain, { allowClearnet }));
 
   // Cache successful resolutions and not-found (negative caching), but NOT
   // network / unsupported-chain errors — those should retry next call.
