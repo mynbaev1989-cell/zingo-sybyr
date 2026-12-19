@@ -4,19 +4,20 @@
 /**
  * Zingo Sybyr — SES Lockdown + throwing `forbiddenFetch` E2E Proof (`scripts/sybyr-e2e.js`).
  *
- * Доказывает на скомпилированном `src/native.node`, что:
- * 1. В JS-окружении глобальный `fetch()` полностью заблокирован (бросает ошибку при любой попытке утечки в clearnet).
- * 2. Все SSRF-атаки (Attack A1: http, :8443, userinfo, 127.0.0.1, 169.254.169.254, evil.com) жёстко режутся в Rust.
- * 3. При выключенном Nym вызовы fail-closed возвращают SenderExposed / mixnet-unavailable (Attack A2).
- * 4. При живом флаге `--live` выполняются реальные запросы `mixnet_post` (`almatymeetup`) и `mixnet_fetch_bytes`
- *    (аватар `zechariah` через Nym с проверкой PNG/JPEG/WebP magic bytes) при 0 вызовах `globalThis.fetch`.
+ * Режимы:
+ *   node scripts/sybyr-e2e.js          — быстрый оффлайн-пруф Attack A1 (SSRF в Rust) + Attack A2 (fail-closed)
+ *   node scripts/sybyr-e2e.js --live   — живой E2E через реальный Nym 4.0 mixnet:
+ *     doctorProbe + resolve(almatymeetup/test) + reverse + resolve(zechariah/main) +
+ *     profile(zechariah/main) С ЖИВЫМ АВАТАРОМ ЧЕРЕЗ NYM + claimInfo(zingosybyr/test),
+ *     всё при 0 вызовах globalThis.fetch и clearnetFetch под SES lockdown!
  */
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const assert = require("assert");
 
-// Активируем SES lockdown из уже установленной зависимости `ses` (если доступна)
+// Активируем SES lockdown из уже установленной зависимости `ses`
 let sesActive = false;
 try {
   require("ses");
@@ -42,6 +43,121 @@ globalThis.fetch = function forbiddenFetch(url) {
 const ROOT = path.resolve(__dirname, "..");
 const NATIVE_PATH = path.join(ROOT, "src", "native.node");
 const VECTORS_PATH = path.join(ROOT, "vectors", "sybyr-vectors.json");
+const { createZnsIdentity } = require(path.join(ROOT, "public", "znsIdentity.js"));
+
+async function waitForNymReady(native, timeoutMs = 90000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const raw = await native.network_status();
+    const parsed = JSON.parse(raw);
+    const state = parsed?.nym?.state || "none";
+    if (state === "ready") {
+      return Math.round(Date.now() - start);
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error(`Nym mixnet did not reach ready state within ${timeoutMs} ms`);
+}
+
+async function runLiveNymProof(native) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zingo-sybyr-e2e-"));
+  const nymDir = path.join(tmpDir, "nym");
+  fs.mkdirSync(nymDir, { recursive: true });
+
+  console.log("[sybyr-e2e --live] Booting isolated ephemeral Nym 4.0 client (never touches user wallet)...");
+  try {
+    native.set_wallet_base_dir(tmpDir);
+    native.set_nym_cache_dir(nymDir);
+    await native.set_mixnet(true);
+    native.init_new("https://testnet.zec.rocks:443", "test", "Medium", 3, "sybyr-e2e.dat");
+
+    const bootMs = await waitForNymReady(native);
+    console.log(`[sybyr-e2e --live] Nym 4.0 Ready in ${bootMs} ms!`);
+
+    const zns = createZnsIdentity({
+      getNative: () => native,
+      clearnetFetch: (url) => {
+        clearnetFetchAttempts += 1;
+        throw new Error(`FORBIDDEN_CLEARNET_IPC_FETCH: ${String(url)}`);
+      },
+      // Ускоряем проверку reverse (jitter проверен в unit-тестах A5)
+      sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 200))),
+    });
+
+    // 1. Live Testnet doctorProbe OVER NYM
+    const probe = await zns.doctorProbe("test");
+    assert.strictEqual(probe.ok, true, `doctorProbe failed: ${JSON.stringify(probe)}`);
+    assert.ok(probe.syncedHeight > 4700000, `unexpected syncedHeight: ${probe.syncedHeight}`);
+    console.log(`[sybyr-e2e --live] 1/6 doctorProbe(test) OVER NYM: height=${probe.syncedHeight}, rtt=${probe.rttMs}ms`);
+
+    // 2. Live Testnet resolve("almatymeetup") OVER NYM + cache hit
+    const resTest = await zns.resolve("almatymeetup", "test");
+    assert.strictEqual(resTest.ok, true, `resolve(almatymeetup) failed: ${JSON.stringify(resTest)}`);
+    assert.strictEqual(resTest.route, "nym", `expected nym route, got ${resTest.route}`);
+    assert.ok(resTest.address.startsWith("utest1"), "expected utest1 UA");
+    console.log(`[sybyr-e2e --live] 2/6 resolve(almatymeetup, test) OVER NYM: ${resTest.address.slice(0, 18)}... (${resTest.rttMs}ms)`);
+
+    const resTestCache = await zns.resolve("almatymeetup", "test");
+    assert.strictEqual(resTestCache.ok, true);
+    assert.strictEqual(resTestCache.route, "cache");
+    assert.strictEqual(resTestCache.rttMs, 0);
+    console.log("[sybyr-e2e --live]     RAM cache hit verified: route=cache, rtt=0ms");
+
+    // 3. Live Testnet reverse([almatymeetupAddr]) OVER NYM
+    const revTest = await zns.reverse([resTest.address], "test");
+    assert.strictEqual(revTest.ok, true, `reverse failed: ${JSON.stringify(revTest)}`);
+    const entry = revTest.results[resTest.address];
+    assert.ok(entry && entry.names.some((n) => n.name === "almatymeetup"), `expected almatymeetup in ${JSON.stringify(entry)}`);
+    assert.strictEqual(entry.route, "nym");
+    console.log(`[sybyr-e2e --live] 3/6 reverse(test) OVER NYM: found [${entry.names.map((n) => n.name).join(", ")}] (${entry.rttMs}ms)`);
+
+    // 4. Live Mainnet resolve("zechariah") OVER NYM
+    const resMain = await zns.resolve("zechariah", "main");
+    assert.strictEqual(resMain.ok, true, `resolve(zechariah) failed: ${JSON.stringify(resMain)}`);
+    assert.strictEqual(resMain.route, "nym");
+    assert.ok(resMain.address.startsWith("u1"), "expected u1 Mainnet UA");
+    console.log(`[sybyr-e2e --live] 4/6 resolve(zechariah, main) OVER NYM: ${resMain.address.slice(0, 18)}... via ${resMain.endpoint} (${resMain.rttMs}ms)`);
+
+    // 5. Live Mainnet profile("zechariah") + AVATAR BYTES FETCHED OVER NYM!
+    const prof = await zns.profile("zechariah", "main", { znsAddress: resMain.address });
+    assert.strictEqual(prof.ok, true, `profile(zechariah) failed: ${JSON.stringify(prof)}`);
+    assert.strictEqual(prof.route, "nym");
+    assert.strictEqual(prof.addressMismatch, false);
+    assert.strictEqual(prof.verdict, "verified-match");
+    assert.ok(
+      typeof prof.profile.avatarDataUri === "string" &&
+        /^data:image\/(png|jpeg|webp);base64,/.test(prof.profile.avatarDataUri),
+      `expected live avatar data URI fetched over Nym, got: ${String(prof.profile.avatarDataUri).slice(0, 60)}`,
+    );
+    console.log(
+      `[sybyr-e2e --live] 5/6 profile(zechariah, main) + AVATAR OVER NYM: verdict=${prof.verdict}, avatar=${prof.profile.avatarDataUri.slice(0, 32)}... (${prof.profile.avatarDataUri.length} chars, ${prof.rttMs}ms)`,
+    );
+
+    // 6. Live Testnet claimInfo("zingosybyr", "1y") OVER NYM
+    const quote = await zns.claimInfo("zingosybyr", "1y", resTest.address, "test", { zecUsdPrice: 643.62 });
+    assert.strictEqual(quote.ok, true, `claimInfo failed: ${JSON.stringify(quote)}`);
+    assert.strictEqual(quote.route, "nym");
+    assert.ok(quote.treasuryAddress.startsWith("utest1"), "expected live treasuryAddress");
+    assert.ok(quote.memo.startsWith("ZNS:claim:1y:zingosybyr:"), "expected valid ZNS:claim memo");
+    console.log(
+      `[sybyr-e2e --live] 6/6 claimInfo(zingosybyr, 1y, test) OVER NYM: available=${quote.available}, usd=$${quote.usdPrice}, zats=${quote.estimatedZats}`,
+    );
+
+    assert.strictEqual(clearnetFetchAttempts, 0, `Expected 0 clearnet fetch attempts, saw ${clearnetFetchAttempts}`);
+    console.log("[sybyr-e2e --live] PASS: ALL 6 LIVE NYM 4.0 PROOFS SUCCEEDED WITH 0 CLEARNET CALLS!");
+  } finally {
+    try {
+      native.deinitialize();
+    } catch {
+      // ignore cleanup error
+    }
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // ignore Windows temp file lock
+    }
+  }
+}
 
 async function main() {
   console.log(`[sybyr-e2e] SES lockdown active: ${sesActive}`);
@@ -98,8 +214,13 @@ async function main() {
   }
   assert.ok(failedClosed, "Expected fail-closed refusal when no initialized Nym client is active");
 
+  if (process.argv.includes("--live")) {
+    await runLiveNymProof(native);
+  }
+
   assert.strictEqual(clearnetFetchAttempts, 0, `Expected 0 clearnet fetch attempts, saw ${clearnetFetchAttempts}`);
   console.log("[sybyr-e2e] PASS: 0 clearnet fetch() calls observed under SES lockdown + forbiddenFetch.");
+  process.exit(0);
 }
 
 main().catch((err) => {

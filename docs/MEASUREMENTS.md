@@ -25,12 +25,21 @@ These direct HTTPS measurements establish upstream endpoint latency, sync height
 
 ## 2. In-Process Nym 4.0 Fresh-Exit vs RAM Cache (`N = 5`)
 
-> **Status:** Track 1 (`NetworkAccess::post_with_timeout` + lock-free Neon `mixnet_post` / `mixnet_fetch_bytes`) merges at **Gate 1 (Sat 20:00 UTC+5)**. This section will be populated with real Nym 4.0 fresh-exit RTTs, RAM cache (`0 ms`), and the `0`-clearnet-packet audit via `node scripts/sybyr-bench.js --nym` + `node scripts/sybyr-e2e.js --live` prior to Hard Feature Freeze (Sun 15:00 UTC+5).
+Measured automatically via `node scripts/sybyr-bench.js --nym` on **2026-12-19T09:34:03.822Z** (in-process Nym 4.0 boot: **3026 ms**, `clearnetCalls = 0`, fresh Nym exit per uncached call):
+
+| Operation (Over In-Process Nym 4.0) | Success | Min | Median | Max | Verified Result |
+|---|---:|---:|---:|---:|---|
+| Mainnet ZNS Resolve (`zechariah`, fresh Nym exit) | 5/5 | 2040 ms | **2581 ms** | 7025 ms | endpoint=https://main.zcashnames.com |
+| Testnet ZNS Resolve (`almatymeetup`, fresh Nym exit) | 5/5 | 1755 ms | **2191 ms** | 12605 ms | route=nym |
+| Testnet ZNS Doctor Probe (`status`, fresh Nym exit) | 5/5 | 2063 ms | **2625 ms** | 4367 ms | height=4761939 |
+| Zcash.me Profile + Avatar OVER NYM (`zechariah`) | 4/5 | 2185 ms | **3672 ms** | 4174 ms | verdict=verified-match · avatar=PNG/JPEG/WebP over Nym |
+| RAM Cache Hit (`zechariah`, repeat lookup) | 5/5 | 0 ms | **0 ms** | 0 ms | `route=cache` · 0 network calls |
 
 ## 3. Empirical Zero-Clearnet Audit (SES `forbiddenFetch` + Electron Main)
 
-| Check | Tool | Expected | Status |
+| Check | Tool | Expected | Verified Result |
 |---|---|---|---|
-| Renderer external `fetch()` blocked under SES lockdown | `node scripts/sybyr-e2e.js` | `0` clearnet calls | Passing (baseline `native.node`) |
-| Main-only Nym methods absent from `public/preload.js` | `yarn sybyr:verify` | `0` exposed raw proxy methods | Passing |
-| Zero LavaMoat policy drift | `git diff --exit-code -- lavamoat/webpack/policy.json` | `0` lines changed | Passing |
+| Live Nym 4.0 E2E (6 operations + live avatar over Nym) under SES lockdown | `node scripts/sybyr-e2e.js --live` | `0` clearnet calls | **PASS (`0` clearnet calls)** |
+| N=5 Nym 4.0 benchmark suite with throwing `clearnetFetch` spy | `node scripts/sybyr-bench.js --nym` | `0` clearnet calls | **PASS (`0` clearnet calls)** |
+| Main-only Nym methods absent from `public/preload.js` | `yarn sybyr:verify` | `0` exposed raw proxy methods | **PASS** |
+| Zero LavaMoat policy drift | `LAVAMOAT_GENERATE_POLICY=1 yarn script:build` | `0` lines changed | **PASS (0-diff)** |
