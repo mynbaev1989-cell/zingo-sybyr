@@ -194,10 +194,14 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
       );
       lastMonth = month;
     }
-    const resolved = (item.recipients ?? [item.vt])
-      .filter((vt) => vt.type === ValueTransferKindEnum.sent)
-      .map((vt) => vt.address && reverse.labels.get(vt.address))
-      .filter(Boolean);
+    const resolved = [
+      ...new Set(
+        (item.recipients ?? [item.vt])
+          .filter((vt) => vt.type === ValueTransferKindEnum.sent)
+          .map((vt) => (vt.address ? reverse.labels.get(vt.address) : undefined))
+          .filter((label): label is string => Boolean(label)),
+      ),
+    ];
     rows.push(
       <TransferRow
         key={item.key}
@@ -213,10 +217,23 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
       />,
     );
     if (resolved.length) {
+      const text = resolved.join(" · ");
       rows.push(
         <tr key={`names-${item.key}`}>
-          <td colSpan={5} style={{ color: "var(--fg-muted)", overflowWrap: "anywhere" }}>
-            {resolved.join(" · ")}
+          <td
+            colSpan={5}
+            style={{
+              fontSize: "var(--text-xs)",
+              fontVariantNumeric: "tabular-nums",
+              color: text.includes("clearnet")
+                ? "var(--fg-warning)"
+                : text.includes("via Nym")
+                  ? "var(--fg-nym)"
+                  : "var(--fg-muted)",
+              overflowWrap: "anywhere",
+            }}
+          >
+            {text}
           </td>
         </tr>,
       );
@@ -258,7 +275,17 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
             Resolve names via Nym
           </Button>
         )}
-        {reverse.status && <span role="status">{reverse.status}</span>}
+        {reverse.status && (
+          <span
+            role="status"
+            style={{
+              fontSize: "var(--text-xs)",
+              color: reverse.status.startsWith("Could not") ? "var(--fg-warning)" : "var(--fg-muted)",
+            }}
+          >
+            {reverse.status}
+          </span>
+        )}
         {hasSwaps && (
           <label className={styles.groupSwitch} title={t("history.group-hint")}>
             <span>{t("history.group-swaps")}</span>

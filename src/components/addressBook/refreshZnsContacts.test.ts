@@ -32,6 +32,20 @@ describe("refreshZnsContacts", () => {
     expect(alice.address).toBe("u1old");
   });
 
+  it("rejects cross-chain or clearnet addresses during refresh instead of proposing updates", async () => {
+    const entries = [make("A", "alice.zcash"), make("B", "bob.zcash")];
+    const result = await refreshZnsContacts(entries, chain, {
+      resolve: async (alias) =>
+        alias === "alice.zcash"
+          ? { ok: true, address: "utest1wrongchain", route: "nym" }
+          : { ok: true, address: "u1clearnet", route: "clearnet" },
+      wait: async () => undefined,
+      random: () => 0,
+    });
+    expect(result.updates).toEqual([]);
+    expect(result.failed).toBe(2);
+  });
+
   it("shuffles entries and uses 150–450 ms jitter", async () => {
     const entries = [make("a", "a.zcash"), make("b", "b.zcash"), make("c", "c.zcash")];
     const seen: string[] = [];

@@ -326,6 +326,7 @@
   gap: var(--space-8);
   font-family: var(--font-mono);
   font-weight: var(--weight-regular);
+  overflow-wrap: anywhere;
 }
 
 .znsMismatchCheckbox {
@@ -334,11 +335,7 @@
   gap: var(--space-8);
   color: var(--fg-default);
   font-weight: var(--weight-regular);
-}
-
-.znsMismatchCheckbox input {
-  margin-top: 2px;
-  accent-color: var(--fg-danger);
+  overflow-wrap: anywhere;
 }
 
 .znsCloneWarning {
@@ -351,23 +348,25 @@
   color: var(--fg-warning);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
+  overflow-wrap: anywhere;
 }
 
 .replyToOption {
   padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--bottom-sheet-border);
+  border-radius: var(--radius-md);
   font-size: var(--text-xs);
 }
 
 .replyToOption label {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-8);
   cursor: pointer;
 }
 
 .replyToHelp {
-  margin: 4px 0 0 24px;
+  margin: var(--space-4) 0 0 var(--space-24);
   color: var(--fg-muted);
+  overflow-wrap: anywhere;
 }

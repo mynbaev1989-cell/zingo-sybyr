@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { QRCodeCanvas } from "qrcode.react";
-import { ArrowUpDownIcon, CheckIcon, ChevronDownIcon } from "lucide-react";
+import { ArrowUpDownIcon, CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
 import { ContextApp } from "../../../context/ContextAppState";
 import { useSwapService } from "../../../context/ContextSwapService";
 import { useI18n } from "../../../i18n/i18n";
@@ -132,7 +132,16 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
   const [addressText, setAddressText] = useState<string>("");
   const [amountText, setAmountText] = useState<string>("");
   const [verdict, setVerdict] = useState<RecipientVerdict | null>(null);
+  const [lookupRetry, setLookupRetry] = useState<number>(0);
   const chain: ServerChainNameEnum = currentWallet?.chain_name ?? ServerChainNameEnum.mainChainName;
+
+  useEffect(() => {
+    setPage(new SendPageStateClass());
+    setAddressText("");
+    setAmountText("");
+    setVerdict(null);
+    setLookupRetry(0);
+  }, [currentWallet?.id, chain]);
 
   const replaceRows = (toaddrs: ToAddrClass[]) => {
     const next = new SendPageStateClass();
@@ -173,7 +182,12 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
   }, [row.to, row.amount, row.memo, flow.totalAmountAvailable, chain]);
 
   // A Zcash name is looked up as it is typed, and goes in once picked, as in Send.
-  const lookup: NameLookup = useNameLookup(row.znsAlias ? "" : nameQueryOf(addressText), chain);
+  const spoofWarning: boolean = detectSpoofRisk(addressText);
+  const lookup: NameLookup = useNameLookup(
+    row.znsAlias || spoofWarning ? "" : nameQueryOf(addressText),
+    chain,
+    lookupRetry,
+  );
   const contact = contacts.find((c) => c.address === row.to);
   const pickedName: string = contact?.label ?? row.znsAlias;
 
@@ -211,7 +225,6 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
 
   const zec = (amount: number): string => `${Utils.maxPrecisionTrimmed(amount)} ${info.currencyName}`;
   const memoOff: boolean = !!verdict && verdict.addressIsValid === 1 && !verdict.memoAllowed;
-  const spoofWarning: boolean = detectSpoofRisk(addressText);
   const problem: string = spoofWarning
     ? "Suspicious characters in recipient name. Use plain Latin letters and numbers."
     : verdict?.addressIsValid === -1 && lookup.kind === "none"
@@ -261,6 +274,9 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
           <div className={styles.widgetLabel}>
             <span className={styles.ellipsis}>{t("dashboard.quick-to", { name: pickedName })}</span>
             <span className={styles.ellipsis}>{shorten(row.to)}</span>
+            {!contact && (
+              <IconButton icon={XIcon} label={t("sendscreen.clear-recipient")} onClick={() => pick("", "")} />
+            )}
           </div>
         ) : (
           <>
@@ -269,7 +285,7 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
               placeholder={t("dashboard.quick-address")}
               mono
               value={addressText}
-              tone={verdict?.addressIsValid === -1 && lookup.kind === "none" ? "invalid" : "neutral"}
+              tone={spoofWarning || (verdict?.addressIsValid === -1 && lookup.kind === "none") ? "invalid" : "neutral"}
               onChange={(e) => typeAddress(e.target.value)}
             />
             {lookup.kind !== "none" && (
@@ -281,6 +297,7 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
                     : undefined
                 }
                 onPick={(name, address) => pick(address, name)}
+                onRetry={() => setLookupRetry((v) => v + 1)}
               />
             )}
           </>
@@ -309,7 +326,7 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
         )}
         <Button
           variant={nymOn ? "nym" : "primary"}
-          disabled={!flow.canReview}
+          disabled={!flow.canReview || spoofWarning}
           busy={flow.checkingNames}
           onClick={flow.openModal}
         >

@@ -213,6 +213,20 @@ describe("zns utility", () => {
       expect(ipcRenderer.invoke).not.toHaveBeenCalled();
     });
 
+    it("rejects leading BOM/invisible spoof characters before calling IPC and catches IPC rejections", async () => {
+      expect(await resolveZnsAlias("\uFEFFalice.zcash", ServerChainNameEnum.mainChainName)).toEqual({
+        ok: false,
+        reason: "invalid-name",
+      });
+      expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+
+      ipcRenderer.invoke.mockRejectedValueOnce(new Error("ipc offline"));
+      expect(await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName)).toEqual({
+        ok: false,
+        reason: "network",
+      });
+    });
+
     it("forwards unsupported-chain from main", async () => {
       ipcRenderer.invoke.mockResolvedValue({ ok: false, reason: "unsupported-chain" });
       const result = await resolveZnsAlias("alice.zcash", "" as ServerChainNameEnum | "");

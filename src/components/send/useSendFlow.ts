@@ -260,6 +260,9 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
   useEffect(() => {
     recheckGenRef.current += 1;
     setCheckingNames(false);
+    setModalIsOpen(false);
+    setZnsChecks({});
+    setGoneNames([]);
     return () => {
       recheckGenRef.current += 1;
     };
@@ -293,7 +296,12 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
       setModalIsOpen(true);
       return;
     }
-    const safeMoved = moved.filter(({ address }) => matchesChain(address, snap.chain));
+    const nextChecks: { [id: number]: ZnsCheckType } = { ...checks };
+    const safeMoved = moved.filter(({ id, alias, address }) => {
+      if (matchesChain(address, snap.chain)) return true;
+      nextChecks[id] = { kind: "unchecked", alias };
+      return false;
+    });
     if (safeMoved.length > 0) {
       const movedById = new Map(safeMoved.map((m) => [m.id, m]));
       const nextRows = rows.map((r: ToAddrClass) => {
@@ -303,7 +311,7 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
       });
       replaceRows(nextRows);
     }
-    setZnsChecks(checks);
+    setZnsChecks(nextChecks);
     setModalIsOpen(true);
   };
 

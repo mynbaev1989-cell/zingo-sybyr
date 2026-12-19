@@ -133,7 +133,17 @@ const Messages: React.FC = () => {
             Resolve names via Nym
           </Button>
         )}
-        {reverse.status && <span role="status">{reverse.status}</span>}
+        {reverse.status && (
+          <span
+            role="status"
+            style={{
+              fontSize: "var(--text-xs)",
+              color: reverse.status.startsWith("Could not") ? "var(--fg-warning)" : "var(--fg-muted)",
+            }}
+          >
+            {reverse.status}
+          </span>
+        )}
         <span className={styles.count}>
           {kept.length === 1 ? t("messages.count-one") : t("messages.count-other", { n: kept.length })}
         </span>

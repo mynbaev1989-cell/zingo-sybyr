@@ -164,17 +164,19 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   const sendingTotal: number = recipientsTotal + sendFee;
 
   const currentChainName = currentWallet?.chain_name ?? ServerChainNameEnum.mainChainName;
-  // Никогда не предлагаем Reply-To поверх протокольного ZNS:* мемо или если нет shielded-получателей.
+  // Никогда не предлагаем Reply-To поверх протокольного ZNS:* мемо или если нет shielded-получателей (включая transparent-only UA).
   const hasProtocolZnsMemo = recipients.some((recipient: ToAddrClass) =>
     ((recipient.memo || "") + (recipient.memoReplyTo || "")).startsWith("ZNS:"),
   );
-  const hasReplyToTarget = !hasProtocolZnsMemo && recipients.some(canCarryReplyToMemo);
+  const canAttachReplyToAt = (recipient: ToAddrClass, index: number): boolean =>
+    canCarryReplyToMemo(recipient) && privacyLevels[index] !== "Deshielded";
+  const hasReplyToTarget = !hasProtocolZnsMemo && recipients.some((r, idx) => canAttachReplyToAt(r, idx));
   const replyToName = hasReplyToTarget && currentWallet ? extractZnsName(currentWallet.alias) : null;
   const replyToTag = includeZnsReplyTo && replyToName ? `sybyr:${replyToName}` : undefined;
   const replyToMemoTooLong =
     !!replyToTag &&
-    recipients.some((recipient) => {
-      if (!canCarryReplyToMemo(recipient)) return false;
+    recipients.some((recipient, index) => {
+      if (!canAttachReplyToAt(recipient, index)) return false;
       const memo = (recipient.memo || "") + (recipient.memoReplyTo || "");
       return new TextEncoder().encode(`${replyToTag}${memo ? `\n${memo}` : ""}`).length > 512;
     });
@@ -422,12 +424,13 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     if (progressStep) setReached(progressStep);
   }, [progressStep]);
 
-  /** The name a recipient is filed under, or the name it was reached through. */
+  /** The name a recipient is filed under on this network, or the name it was reached through. */
   const nameOf = (toaddr: ToAddrClass): string | undefined =>
     addressBook?.find(
       (entry: AddressBookEntryClass) =>
-        entry.address === toaddr.to ||
-        (!!toaddr.znsAlias && isSameZnsAlias(entry.znsAlias ?? entry.address, toaddr.znsAlias)),
+        (!entry.chain || entry.chain === currentChainName) &&
+        (entry.address === toaddr.to ||
+          (!!toaddr.znsAlias && isSameZnsAlias(entry.znsAlias ?? entry.address, toaddr.znsAlias))),
     )?.label || toaddr.znsAlias;
 
   const nymOn: boolean = mixnetView.statusKey !== "mixnet.status.off";
@@ -465,7 +468,11 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
       showSnackbar(t("send.not-authorized"));
       return;
     }
-    const sendJson: SendManyJsonType[] = getSendManyJSON(sendPageState, replyToTag);
+    const sendJson: SendManyJsonType[] = getSendManyJSON(
+      sendPageState,
+      replyToTag,
+      (index: number) => privacyLevels[index] !== "Deshielded",
+    );
     const first: ToAddrClass = recipients[0];
     setSent({
       total: recipientsTotal,

@@ -43,7 +43,10 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
   const incoming: boolean = vt.type === ValueTransferKindEnum.received;
   const failed: boolean = transferState(vt) === "failed";
   const { memo, replyTo } = splitReplyTo(vt.memos);
-  const handle = incoming ? parseSybyrReplyTo(vt.memos?.[0] ?? "") : null;
+  const handle = incoming ? parseSybyrReplyTo(memo) : null;
+  const displayMemo = handle ? memo.replace(/^sybyr:[a-z0-9]{1,63}(?:\r?\n|$)/, "") : memo;
+  const canVerifyReply =
+    !readOnly && !!currentWallet && (currentWallet.chain_name === "main" || currentWallet.chain_name === "test");
   useEffect(() => {
     setBusy(false);
     setError("");
@@ -112,28 +115,47 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
         </span>
       </div>
 
-      {names && <div className={styles.reply}>{names}</div>}
-      {handle && (
-        <div className={styles.reply}>
-          <div style={{ color: "var(--fg-warning)" }}>Reply-To: {handle}.zcash · Unverified sender-supplied name</div>
-          <div>Lookup checks the destination only. Anyone can include this name.</div>
-          {!readOnly && currentWallet && (
-            <Button
-              variant="secondary"
-              size="small"
-              busy={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                reply();
-              }}
-            >
-              Verify / Reply
-            </Button>
-          )}
-          {error && <span role="alert">{error}</span>}
+      {names && (
+        <div
+          className={styles.reply}
+          style={{
+            color: names.includes("clearnet")
+              ? "var(--fg-warning)"
+              : names.includes("via Nym")
+                ? "var(--fg-nym)"
+                : "var(--fg-muted)",
+          }}
+        >
+          {names}
         </div>
       )}
-      <div className={styles.body}>{handle ? memo.replace(/^sybyr:[a-z0-9]{1,63}(?:\r?\n|$)/, "") : memo}</div>
+      {handle && (
+        <div className={styles.reply} style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+          <div style={{ color: "var(--fg-warning)" }}>Reply-To: {handle}.zcash · Unverified sender-supplied name</div>
+          <div>Lookup checks the destination only. Anyone can include this name.</div>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-8)", marginTop: "var(--space-4)" }}>
+            {canVerifyReply && (
+              <Button
+                variant="secondary"
+                size="small"
+                busy={busy}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  reply();
+                }}
+              >
+                Verify / Reply
+              </Button>
+            )}
+            {error && (
+              <span role="alert" style={{ color: "var(--fg-danger)" }}>
+                {error}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+      <div className={styles.body}>{displayMemo}</div>
       {!!replyTo && <div className={styles.reply}>{t("history.reply-to", { name: shorten(replyTo) })}</div>}
 
       <div className={styles.foot}>
@@ -148,7 +170,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
           className={styles.copyMemo}
           onClick={(e) => {
             e.stopPropagation();
-            memoCopy.copy(memo, t("history.memocopied"));
+            memoCopy.copy(displayMemo || memo, t("history.memocopied"));
           }}
           onKeyDown={(e) => e.stopPropagation()}
         >

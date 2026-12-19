@@ -34,11 +34,13 @@ const ENDPOINTS = {
 // electron.js handler used {1,62}; the contract wins.
 const NAME_RE = /^[a-z0-9]{1,63}$/;
 const UA_RE = { main: /^u1[02-9ac-hj-np-z]{10,1024}$/, test: /^utest1[02-9ac-hj-np-z]{10,1024}$/ };
-const TERM_RE = /^(?:[1-9][0-9]?y|forever)$/;
+const TERM_RE = /^(?:[1-5]y|forever)$/;
 
 const REQUEST_TIMEOUT_MS = 15000;
 const RESOLVE_TTL_MS = 5 * 60 * 1000;
 const REVERSE_TTL_MS = 10 * 60 * 1000;
+const RESOLVE_CACHE_MAX = 500;
+const REVERSE_CACHE_MAX = 500;
 const REVERSE_MAX = 20;
 const JITTER_MIN_MS = 150;
 const JITTER_MAX_MS = 450;
@@ -65,7 +67,7 @@ class ZnsError extends Error {
 // open" all mean: no Nym route. Narrow match ensures allowlist errors mentioning
 // "mixnet_post" are never misclassified as mixnet-unavailable.
 function isMixnetUnavailable(error) {
-  return /SenderExposed|Offline: no network access|LightclientNotInitialized|not initiali[sz]ed|mixnet(?: is)? (?:off|unavailable|not ready|stopped|died)|no mixnet/i.test(
+  return /SenderExposed|Offline: no network access|LightclientNotInitialized|not initiali[sz]ed|mixnet(?: is)? (?:off|unavailable|not ready|stopped|died)|nym client (?:stopped|not up)|no network requester behind a gateway|no mixnet/i.test(
     String(error && error.message),
   );
 }
@@ -82,7 +84,9 @@ function wantsClearnet(opts) {
 // them (it is the real boundary); this copy mirrors Rust's LDH + TLD checks so
 // bad URLs (trailing dots, .local/.internal/.arpa, hex TLDs) never leave JS.
 function isPublicDnsHost(hostname) {
-  if (!hostname || hostname.endsWith(".") || hostname.startsWith(".") || hostname.startsWith("[")) return false;
+  if (!hostname || hostname.length > 253 || hostname.endsWith(".") || hostname.startsWith(".") || hostname.startsWith("[")) {
+    return false;
+  }
   if (/^[0-9.]+$/.test(hostname)) return false;
   const labels = hostname.toLowerCase().split(".");
   if (labels.length < 2) return false;
@@ -168,21 +172,29 @@ function expiresAtOf(reg) {
   return typeof v === "number" || typeof v === "string" ? String(v) : undefined;
 }
 
-function snakeToCamel(value) {
-  if (Array.isArray(value)) return value.map(snakeToCamel);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k.replace(/_([a-z])/g, (_, c) => c.toUpperCase()), snakeToCamel(v)]),
-    );
-  }
-  return value;
-}
+const HEX64_RE = /^[0-9a-f]{64}$/i;
 
 // Offline Merkle check from zcashname-sdk; no network. Absent proof is normal
 // (light.zcash.me omits it today), so it is never an error.
-function defaultVerifyProof(chain, reg) {
+function defaultVerifyProof(chain, reg, expectedName) {
+  if (!reg || typeof reg !== "object" || !reg.proof || typeof reg.proof !== "object") return false;
+  if (typeof reg.name !== "string" || (expectedName && reg.name !== expectedName)) return false;
+  if (typeof reg.address !== "string" || typeof reg.last_action !== "string") return false;
+  if (!Number.isSafeInteger(reg.nonce) || reg.nonce < 0) return false;
+  const { index, path, root } = reg.proof;
+  if (!Number.isSafeInteger(index) || index < 0) return false;
+  if (typeof root !== "string" || !HEX64_RE.test(root)) return false;
+  if (!Array.isArray(path) || path.length > 64 || !path.every((h) => typeof h === "string" && HEX64_RE.test(h))) {
+    return false;
+  }
   const { ZNS } = require("zcashname-sdk");
-  return new ZNS({ network: chain === "main" ? "mainnet" : "testnet" }).verifyProof(snakeToCamel(reg));
+  return new ZNS({ network: chain === "main" ? "mainnet" : "testnet" }).verifyProof({
+    name: reg.name,
+    address: reg.address,
+    nonce: reg.nonce,
+    lastAction: reg.last_action,
+    proof: { index, path, root },
+  });
 }
 
 function createZnsIdentity(deps) {
@@ -200,11 +212,41 @@ function createZnsIdentity(deps) {
   const reverseCache = new Map();
   const viewingKeys = { main: null, test: null };
   let resolverEpoch = 0;
-  // Read lazily and re-validate persisted config: store tampering must not bypass URL checks.
+
+  function cacheGet(map, key) {
+    const hit = map.get(key);
+    if (!hit) return null;
+    if (hit.expires <= now()) {
+      map.delete(key);
+      return null;
+    }
+    return hit;
+  }
+
+  function cacheSet(map, key, entry, maxSize) {
+    map.delete(key);
+    if (map.size >= maxSize) {
+      const ts = now();
+      for (const [k, v] of map) {
+        if (v.expires <= ts) map.delete(k);
+      }
+      while (map.size >= maxSize) {
+        map.delete(map.keys().next().value);
+      }
+    }
+    map.set(key, entry);
+  }
+
+  // Read lazily and re-validate persisted config: store tampering or disk locks must not crash or bypass URL checks.
   let custom;
   function customResolver() {
     if (custom === undefined) {
-      const saved = store && store.get(STORE_KEY);
+      let saved = null;
+      try {
+        saved = store && store.get(STORE_KEY);
+      } catch {
+        return null;
+      }
       const savedChain = saved && chainOf(saved.chain);
       const savedUrl = saved && typeof saved.url === "string" ? validateResolverUrl(saved.url) : null;
       custom = savedChain && savedUrl ? { url: savedUrl.href.replace(/\/$/, ""), chain: savedChain } : null;
@@ -331,8 +373,8 @@ function createZnsIdentity(deps) {
     const c = chainOf(chain);
     if (!c) return { ok: false, reason: "unsupported-chain", route: "nym" };
     const key = `${c}:${name}`;
-    const hit = opts && opts.fresh === true ? null : resolveCache.get(key);
-    if (hit && hit.expires > now()) return { ...hit.value, route: "cache", rttMs: 0 };
+    const hit = opts && opts.fresh === true ? null : cacheGet(resolveCache, key);
+    if (hit) return { ...hit.value, route: "cache", rttMs: 0 };
     const epoch = resolverEpoch;
     try {
       const { result, route, rttMs, endpoint } = await rpc(c, "resolve", { query: name, with_proof: true }, opts);
@@ -340,6 +382,9 @@ function createZnsIdentity(deps) {
         return { ok: false, reason: "not-found", route };
       }
       if (!result || typeof result.address !== "string" || !UA_RE[c].test(result.address)) {
+        return { ok: false, reason: "network", route };
+      }
+      if (result.name !== undefined && result.name !== name) {
         return { ok: false, reason: "network", route };
       }
       const value = { ok: true, address: result.address, route, rttMs, endpoint };
@@ -352,14 +397,14 @@ function createZnsIdentity(deps) {
           const validShape =
             typeof result.proof === "object" &&
             (!result.proof.path || (Array.isArray(result.proof.path) && result.proof.path.length <= 64));
-          value.proofVerified = validShape && verifyProof(c, result) === true;
+          value.proofVerified = validShape && verifyProof(c, result, name) === true;
         } catch {
           value.proofVerified = false;
         }
       }
       // Never cache clearnet answers, failed proofs, or responses that raced across a resolver change.
       if (route === "nym" && value.proofVerified !== false && epoch === resolverEpoch) {
-        resolveCache.set(key, { value, expires: now() + RESOLVE_TTL_MS });
+        cacheSet(resolveCache, key, { value, expires: now() + RESOLVE_TTL_MS }, RESOLVE_CACHE_MAX);
       }
       return value;
     } catch (e) {
@@ -377,8 +422,8 @@ function createZnsIdentity(deps) {
     const results = {};
     const pending = [];
     for (const address of unique) {
-      const hit = reverseCache.get(`${c}:${address}`);
-      if (hit && hit.expires > now()) results[address] = { ...hit.value, route: "cache", rttMs: 0 };
+      const hit = cacheGet(reverseCache, `${c}:${address}`);
+      if (hit) results[address] = { ...hit.value, route: "cache", rttMs: 0 };
       else pending.push(address);
     }
     // Shuffle + jitter before every request so the indexer cannot read the
@@ -388,7 +433,8 @@ function createZnsIdentity(deps) {
       const epoch = resolverEpoch;
       try {
         const { result, route, rttMs } = await rpc(c, "resolve", { query: address }, opts);
-        const names = (Array.isArray(result) ? result : [])
+        if (!Array.isArray(result)) throw new ZnsError("network", "invalid reverse result");
+        const names = result
           .filter((r) => r && typeof r.name === "string" && NAME_RE.test(r.name) && r.address === address)
           .slice(0, 50)
           .map((r) => {
@@ -401,7 +447,7 @@ function createZnsIdentity(deps) {
           });
         const value = { names, route, rttMs };
         if (route === "nym" && epoch === resolverEpoch) {
-          reverseCache.set(`${c}:${address}`, { value, expires: now() + REVERSE_TTL_MS });
+          cacheSet(reverseCache, `${c}:${address}`, { value, expires: now() + REVERSE_TTL_MS }, REVERSE_CACHE_MAX);
         }
         results[address] = value;
       } catch (e) {
@@ -413,15 +459,15 @@ function createZnsIdentity(deps) {
 
   async function fetchAvatar(rawUrl) {
     const url = parseStrictHttps(rawUrl);
-    if (!url || !isAvatarHost(url.hostname)) return null;
+    if (!url || !isAvatarHost(url.hostname)) return { dataUri: null, rttMs: 0 };
     try {
       // No clearnet fallback for avatars: an image fetch in the clear is a tracking pixel.
       const res = await getBytes(url.href, AVATAR_MAX_BYTES, null);
-      if (res.status !== 200 || res.body.length > AVATAR_MAX_BYTES) return null;
+      if (res.status !== 200 || res.body.length > AVATAR_MAX_BYTES) return { dataUri: null, rttMs: res.rttMs };
       const mime = sniffImageMime(res.body);
-      return mime ? `data:${mime};base64,${res.body.toString("base64")}` : null;
+      return { dataUri: mime ? `data:${mime};base64,${res.body.toString("base64")}` : null, rttMs: res.rttMs };
     } catch {
-      return null;
+      return { dataUri: null, rttMs: 0 };
     }
   }
 
@@ -447,8 +493,16 @@ function createZnsIdentity(deps) {
     if (!address || !username) return { ok: false, reason: "not-found", route: res.route };
 
     const links = (Array.isArray(raw.links) ? raw.links : [])
-      .filter((l) => l && typeof l.url === "string" && parseStrictHttps(l.url))
-      .map((l) => ({ platform: str(l.platform) ?? "", label: str(l.label) ?? "", url: l.url }));
+      .map((l) => {
+        const parsed = l && typeof l.url === "string" ? parseStrictHttps(l.url) : null;
+        return parsed ? { platform: str(l.platform) ?? "", label: str(l.label) ?? "", url: parsed.href } : null;
+      })
+      .filter(Boolean)
+      .slice(0, 32);
+    const avatar =
+      res.route === "nym" && raw.profile_image_url
+        ? await fetchAvatar(raw.profile_image_url)
+        : { dataUri: null, rttMs: 0 };
     const p = {
       username,
       displayName: str(raw.display_name),
@@ -459,7 +513,7 @@ function createZnsIdentity(deps) {
       lastVerifiedAt: str(raw.last_verified_at),
       bio: str(raw.bio),
       location: str(raw.location),
-      avatarDataUri: res.route === "nym" && raw.profile_image_url ? await fetchAvatar(raw.profile_image_url) : null,
+      avatarDataUri: avatar.dataUri,
       links,
     };
     const znsAddress = opts && typeof opts.znsAddress === "string" ? opts.znsAddress : null;
@@ -471,7 +525,7 @@ function createZnsIdentity(deps) {
     else if (znsAddress !== null && p.addressVerified && !p.isSuffixedClone && p.username.toLowerCase() === name) {
       verdict = "verified-match";
     }
-    return { ok: true, profile: p, addressMismatch, verdict, route: res.route, rttMs: res.rttMs };
+    return { ok: true, profile: p, addressMismatch, verdict, route: res.route, rttMs: safeRttMs(res.rttMs + avatar.rttMs) };
   }
 
   async function claimInfo(name, term, address, chain, opts) {
@@ -521,9 +575,10 @@ function createZnsIdentity(deps) {
     const c = chainOf(chain);
     const started = now();
     if (!c) return { ok: false, endpoint: "", rttMs: 0, error: "unsupported-chain" };
+    const epoch = resolverEpoch;
     try {
       const { result, rttMs, endpoint } = await rpc(c, "status", {}, null);
-      rememberViewingKey(c, result);
+      if (epoch === resolverEpoch) rememberViewingKey(c, result);
       const out = { ok: true, endpoint, status: 200, rttMs };
       if (result && typeof result.synced_height === "number") out.syncedHeight = result.synced_height;
       if (viewingKeys[c]) out.viewingKey = viewingKeys[c];
@@ -536,11 +591,11 @@ function createZnsIdentity(deps) {
   // Reads local state only: opening the doctor must fire zero requests.
   function getResolverConfig(chain) {
     const c = chainOf(chain) || "main";
-    const custom = customResolver();
+    const active = customResolver();
     return {
       chain: c,
       endpoints: endpointsFor(c).slice(),
-      customUrl: custom && custom.chain === c ? custom.url : null,
+      customUrl: active && active.chain === c ? active.url : null,
       viewingKey: viewingKeys[c],
     };
   }
@@ -548,15 +603,22 @@ function createZnsIdentity(deps) {
   async function setResolverUrl(rawUrl, chain) {
     const c = chainOf(chain);
     if (!c) return { ok: false, reason: "unsupported-chain" };
+    const current = customResolver();
+    const prevHost = current ? new URL(current.url).hostname : null;
     if (rawUrl === null || rawUrl === "") {
-      try {
-        await nativeCall("set_zns_custom_host", null);
-      } catch {
-        // Clearing JS state is enough to stop using the host.
-      }
-      if (!custom || custom.chain === c) {
+      const ownsCustom = Boolean(current && current.chain === c);
+      if (ownsCustom) {
+        try {
+          if (store) store.set(STORE_KEY, null);
+        } catch {
+          return { ok: false, reason: "storage-error" };
+        }
+        try {
+          await nativeCall("set_zns_custom_host", null);
+        } catch {
+          // Clearing JS state is enough to stop using the host.
+        }
         custom = null;
-        if (store) store.set(STORE_KEY, null);
       }
       resolverEpoch += 1;
       resolveCache.clear();
@@ -567,17 +629,28 @@ function createZnsIdentity(deps) {
     const url = validateResolverUrl(rawUrl);
     if (!url) return { ok: false, reason: "invalid-url" };
     const clean = url.href.replace(/\/$/, "");
+    const next = { url: clean, chain: c };
     try {
       await nativeCall("set_zns_custom_host", url.hostname);
     } catch {
       return { ok: false, reason: "native-rejected" };
     }
-    custom = { url: clean, chain: c };
+    try {
+      if (store) store.set(STORE_KEY, next);
+    } catch {
+      try {
+        await nativeCall("set_zns_custom_host", prevHost);
+      } catch {
+        // Best-effort rollback of Rust allowlist host.
+      }
+      return { ok: false, reason: "storage-error" };
+    }
+    if (current && current.chain !== c) viewingKeys[current.chain] = null;
+    custom = next;
     resolverEpoch += 1;
     resolveCache.clear();
     reverseCache.clear();
     viewingKeys[c] = null;
-    if (store) store.set(STORE_KEY, custom);
     return { ok: true, customUrl: clean };
   }
 

@@ -223,11 +223,16 @@
 .refreshDiffRow {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--space-4);
   padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--bottom-sheet-border);
+  border-radius: var(--radius-md);
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
+}
+
+.refreshAddr {
+  font-family: var(--font-mono);
+  color: var(--fg-muted);
 }
 

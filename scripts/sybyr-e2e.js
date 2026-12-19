@@ -204,7 +204,9 @@ async function main() {
     let rejected = false;
     try {
       await native.mixnet_post(item.url, "{}", "application/json", 3000);
-    } catch {
+    } catch (err) {
+      const msg = String((err && err.message) || err);
+      assert.ok(/UrlRejected/.test(msg), `Expected UrlRejected for ${item.url}, got: ${msg}`);
       rejected = true;
     }
     assert.ok(rejected, `Expected mixnet_post to reject SSRF URL (${item.reason}): ${item.url}`);
@@ -214,12 +216,25 @@ async function main() {
     let rejected = false;
     try {
       await native.mixnet_fetch_bytes(item.url, 262144, 3000);
-    } catch {
+    } catch (err) {
+      const msg = String((err && err.message) || err);
+      assert.ok(/UrlRejected/.test(msg), `Expected UrlRejected for ${item.url}, got: ${msg}`);
       rejected = true;
     }
     assert.ok(rejected, `Expected mixnet_fetch_bytes to reject SSRF URL (${item.reason}): ${item.url}`);
   }
-  console.log("[sybyr-e2e] PASS: All SSRF vectors rejected inside Rust.");
+  for (const hexHost of ["0x7f.0x1", "0xa9.0xfe.0xa9.0xfe", "127.0.0.0x1", "a.b"]) {
+    let rejected = false;
+    try {
+      native.set_zns_custom_host(hexHost);
+    } catch (err) {
+      const msg = String((err && err.message) || err);
+      assert.ok(/UrlRejected/.test(msg), `Expected UrlRejected for set_zns_custom_host(${hexHost}), got: ${msg}`);
+      rejected = true;
+    }
+    assert.ok(rejected, `Expected set_zns_custom_host to reject ${hexHost}`);
+  }
+  console.log("[sybyr-e2e] PASS: All SSRF vectors rejected with UrlRejected inside Rust.");
 
   console.log("[sybyr-e2e] Verifying Attack A2 (fail-closed when Nym mixnet is off / no wallet)...");
   let failedClosed = false;
@@ -231,8 +246,13 @@ async function main() {
       5000,
     );
   } catch (err) {
+    const msg = String((err && err.message) || err);
+    assert.ok(
+      /Lightclient is not initialized|SenderExposed|Offline/.test(msg),
+      `Expected fail-closed refusal message, got: ${msg}`,
+    );
     failedClosed = true;
-    console.log(`[sybyr-e2e] Fail-closed error observed as expected: ${String(err.message || err).slice(0, 120)}`);
+    console.log(`[sybyr-e2e] Fail-closed error observed as expected: ${msg.slice(0, 120)}`);
   }
   assert.ok(failedClosed, "Expected fail-closed refusal when no initialized Nym client is active");
 

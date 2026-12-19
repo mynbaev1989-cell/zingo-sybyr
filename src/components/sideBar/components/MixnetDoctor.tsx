@@ -110,9 +110,12 @@ export function useMixnetDoctor(): MixnetDoctorHandle {
     return () => clearInterval(tick);
   }, [refresh]);
 
+  const diagGenRef = useRef<number>(0);
+
   // The direct probe leaves from the real IP, so it waits for the button.
   const runDiagnostics = async () => {
     if (running) return;
+    const gen = ++diagGenRef.current;
     setRunning(true);
     setProbe(null);
     const checkZns = async (): Promise<ZnsProbe> => {
@@ -140,7 +143,7 @@ export function useMixnetDoctor(): MixnetDoctorHandle {
       probed = { kind: "failed", cause: e instanceof Error ? e.message : String(e) };
     }
     const result = await pendingProbe;
-    if (!mounted.current) return;
+    if (!mounted.current || diagGenRef.current !== gen) return;
     setProbe(result);
     setDirect(probed);
     setDirectIndicator(read ? indicator(read) : state ? indicator(state) : "");
@@ -148,6 +151,8 @@ export function useMixnetDoctor(): MixnetDoctorHandle {
   };
 
   const forgetDirect = () => {
+    diagGenRef.current += 1;
+    setRunning(false);
     setDirect(NOT_RUN);
     setProbe(null);
   };
@@ -242,6 +247,13 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const { probe } = doctor;
   const key = probe ? probe.viewingKey : config?.viewingKey;
 
@@ -250,13 +262,14 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
     setBusy(true);
     try {
       const saved: ResolverConfig = await ipcRenderer.invoke("zns:getResolverConfig", chain);
+      if (!mounted.current) return;
       if (saved?.chain !== chain) throw new Error();
       setConfig(saved);
       setUrl(saved.customUrl ?? "");
     } catch {
-      setError("Could not read the resolver settings");
+      if (mounted.current) setError("Could not read the resolver settings");
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
 
@@ -265,23 +278,26 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
     setError("");
     try {
       const saved = await ipcRenderer.invoke("zns:setResolverUrl", value, chain);
+      if (!mounted.current) return;
       if (!saved?.ok) throw new Error();
       clearZnsRendererCache();
       doctor.clearProbe();
       setUrl(saved.customUrl ?? "");
       setConfig({ chain, customUrl: saved.customUrl, viewingKey: null });
     } catch {
-      setError("Could not save this resolver. Use a public HTTPS host on port 443.");
+      if (mounted.current) setError("Could not save this resolver. Use a public HTTPS host on port 443.");
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
+
+  const canSave = !!config && !!url.trim() && !doctor.running && !busy && url.trim() !== config.customUrl;
 
   return (
     <div className={styles.znsBlock}>
       {probe && (
         <div className={styles.stepValue} role="status">
-          <span className={probe.ok ? styles.ok : styles.warn}>
+          <span className={probe.ok ? styles.ok : styles.bad}>
             {probe.ok ? "ZNS POST via Nym" : "ZNS probe failed"} · {probe.rttMs} ms
             {probe.ok && probe.syncedHeight != null && ` · Synced height ${probe.syncedHeight}`}
             {!probe.ok && probe.error && ` · ${probe.error}`}
@@ -290,9 +306,9 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
         </div>
       )}
       {key && (
-        <details className={styles.stepValue}>
-          <summary>Registry viewing key</summary>
-          <code>{key}</code>
+        <details className={styles.vkDetails}>
+          <summary className={styles.vkSummary}>Registry viewing key</summary>
+          <code className={styles.vkCode}>{key}</code>
         </details>
       )}
       {!config ? (
@@ -306,11 +322,19 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
           <TextField
             label="Custom ZNS resolver URL"
             placeholder="https://resolver.example.org"
+            mono
+            tone={error ? "invalid" : "neutral"}
             value={url}
             disabled={busy || doctor.running}
             onChange={(event) => {
               setUrl(event.target.value);
               setError("");
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && canSave) {
+                event.preventDefault();
+                void save(url.trim());
+              }
             }}
             help={`Active: ${config.customUrl ?? "Default resolver"}. Only use a resolver you trust. It can change payment destinations.`}
           />
@@ -318,7 +342,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
             <Button
               variant="secondary"
               size="small"
-              disabled={!url.trim() || doctor.running || busy || url.trim() === config.customUrl}
+              disabled={!canSave}
               onClick={() => save(url.trim())}
             >
               Save resolver
@@ -346,7 +370,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
         </>
       )}
       {error && (
-        <div className={styles.warn} role="alert">
+        <div className={styles.bad} role="alert">
           {error}
         </div>
       )}

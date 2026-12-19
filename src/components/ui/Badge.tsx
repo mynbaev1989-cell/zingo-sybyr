@@ -22,11 +22,13 @@ type BadgeProps = {
   icon?: LucideIcon;
   children: React.ReactNode;
   className?: string;
+  title?: string;
+  style?: React.CSSProperties;
 };
 
 /** A square-cornered label for what a thing is: Fully shielded, Contact, ZNS, Public recipient. */
-export const Badge = ({ tone, icon, children, className }: BadgeProps) => (
-  <span className={[styles.badge, toneClass[tone], className ?? ""].filter(Boolean).join(" ")}>
+export const Badge = ({ tone, icon, children, className, title, style }: BadgeProps) => (
+  <span className={[styles.badge, toneClass[tone], className ?? ""].filter(Boolean).join(" ")} title={title} style={style}>
     {icon && <Icon icon={icon} size="sm" />}
     {children}
   </span>

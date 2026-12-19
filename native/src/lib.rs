@@ -2644,10 +2644,12 @@ fn zns_public_hostname(host: &str) -> Result<(), ZingolibError> {
             return Err(zns_reject("host has an invalid label"));
         }
     }
-    // Числовой TLD не бывает: так ловятся 127.1, 0x7f.0.0.1 и прочие формы IP.
+    // Reject numeric, hex-IPv4 (0x7f.0x1, 0xa9.0xfe.0xa9.0xfe, 127.0.0.0x1), and 1-char TLDs.
     let tld = labels[labels.len() - 1];
-    if tld.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(zns_reject("IP literal host"));
+    let valid_tld = tld.len() >= 2
+        && (tld.bytes().all(|b| b.is_ascii_lowercase()) || tld.starts_with("xn--"));
+    if !valid_tld {
+        return Err(zns_reject("invalid or numeric TLD"));
     }
     if matches!(tld, "localhost" | "local" | "internal" | "arpa") {
         return Err(zns_reject("local host"));
@@ -2736,7 +2738,7 @@ fn mixnet_http_error(e: zl_netutils::uplink::HttpGetError) -> ZingolibError {
         HttpGetError::RequestTooLarge(_) | HttpGetError::BodyTooLarge(_) => "BodyTooLarge",
         _ => "Fetch",
     };
-    ZingolibError::Read(format!("{code}: {e}"))
+    ZingolibError::Read(format!("{code}: {}", cause_chain(&e)))
 }
 
 /// The open wallet's network access, cloned under the shared lock. The guard is
@@ -2909,14 +2911,15 @@ mod zns_guard_tests {
     #[test]
     fn hostnames_reject_ip_literals_and_local_names() {
         for bad in [
-            "127.0.0.1", "127.1", "0x7f.0.0.1", "2130706433", "10.0.0.1", "::1", "[::1]",
+            "127.0.0.1", "127.1", "0x7f.0.0.1", "0x7f.0x1", "0xa9.0xfe.0xa9.0xfe", "127.0.0.0x1",
+            "2130706433", "10.0.0.1", "::1", "[::1]", "a.b",
             "localhost", "a.localhost", "printer.local", "db.internal", "1.0.0.127.in-addr.arpa",
             "single", "a..b", "-a.com", "a-.com", "a_b.com", "Ab.com", "a.com:443", "a.com/x",
             "user@a.com", "",
         ] {
             assert!(rejected(zns_public_hostname(bad)), "{bad}");
         }
-        for ok in ["zns.example.org", "my-resolver.example.com", "x1.io"] {
+        for ok in ["zns.example.org", "my-resolver.example.com", "x1.io", "example.xn--p1ai"] {
             assert!(zns_public_hostname(ok).is_ok(), "{ok}");
         }
     }

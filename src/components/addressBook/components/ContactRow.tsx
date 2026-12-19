@@ -113,7 +113,15 @@ const ContactRow: React.FC<ContactRowProps> = ({ item, showNetwork, onShowQr, on
           </Badge>
           {legacy && <Badge tone="warning">{t("receive.legacy")}</Badge>}
           {legacy && <InfoTip label={t("addressbook.legacy-info-label")}>{t("addressbook.legacy-info")}</InfoTip>}
-          {!!item.znsAlias && <Badge tone="zns">{t("addressbook.zns-tag", { alias: item.znsAlias })}</Badge>}
+          {!!item.znsAlias && (
+            <Badge
+              tone="zns"
+              title={item.znsAlias}
+              style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}
+            >
+              {t("addressbook.zns-tag", { alias: item.znsAlias })}
+            </Badge>
+          )}
           {showNetwork && isZec && !!item.chain && item.chain !== ServerChainNameEnum.mainChainName && (
             <Badge tone="muted">{Utils.chainDisplayName(item.chain)}</Badge>
           )}

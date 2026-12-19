@@ -397,7 +397,22 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
                 label={
                   <>
                     {(r.address && contactOf.get(r.address)) || shorten(r.address ?? "")}
-                    {r.address && resolvedNames?.has(r.address) && <div>{resolvedNames.get(r.address)}</div>}
+                    {r.address && resolvedNames?.has(r.address) && (
+                      <div
+                        style={{
+                          whiteSpace: "normal",
+                          overflowWrap: "anywhere",
+                          fontSize: "var(--text-xs)",
+                          color: resolvedNames.get(r.address)?.includes("clearnet")
+                            ? "var(--fg-warning)"
+                            : resolvedNames.get(r.address)?.includes("via Nym")
+                              ? "var(--fg-nym)"
+                              : "var(--fg-muted)",
+                        }}
+                      >
+                        {resolvedNames.get(r.address)}
+                      </div>
+                    )}
                   </>
                 }
                 value={hide(`${Utils.maxPrecisionTrimmed(r.amount)} ${info.currencyName}`)}

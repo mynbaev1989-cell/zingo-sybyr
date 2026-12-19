@@ -19,10 +19,15 @@ export function canCarryReplyToMemo(to: Pick<ToAddrClass, "to" | "memo" | "memoR
  * except that a memo longer than a note can hold becomes several outputs to
  * the same address.
  */
-export function recipientsToSendManyJSON(toaddrs: ToAddrClass[], replyToTag?: string): SendManyJsonType[] {
-  return toaddrs.flatMap((to: ToAddrClass) => {
+export function recipientsToSendManyJSON(
+  toaddrs: ToAddrClass[],
+  replyToTag?: string,
+  allowReplyToIndex?: (index: number) => boolean,
+): SendManyJsonType[] {
+  return toaddrs.flatMap((to: ToAddrClass, index: number) => {
     const existingMemo: string = (to.memo || "") + (to.memoReplyTo || "");
-    const shouldTag = Boolean(replyToTag) && canCarryReplyToMemo(to);
+    const shouldTag =
+      Boolean(replyToTag) && canCarryReplyToMemo(to) && (!allowReplyToIndex || allowReplyToIndex(index));
     const memo: string = shouldTag ? `${replyToTag}${existingMemo ? `\n${existingMemo}` : ""}` : existingMemo;
     const amount: number = parseInt((to.amount * 10 ** 8).toFixed(0));
 
@@ -49,8 +54,12 @@ export function recipientsToSendManyJSON(toaddrs: ToAddrClass[], replyToTag?: st
   });
 }
 
-function getSendManyJSON(sendPageState: SendPageStateClass, replyToTag?: string): SendManyJsonType[] {
-  return recipientsToSendManyJSON(sendPageState.toaddrs, replyToTag);
+function getSendManyJSON(
+  sendPageState: SendPageStateClass,
+  replyToTag?: string,
+  allowReplyToIndex?: (index: number) => boolean,
+): SendManyJsonType[] {
+  return recipientsToSendManyJSON(sendPageState.toaddrs, replyToTag, allowReplyToIndex);
 }
 
 export default getSendManyJSON;

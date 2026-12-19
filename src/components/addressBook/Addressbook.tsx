@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { BookUserIcon, QrCodeIcon, RefreshCwIcon, SearchXIcon } from "lucide-react";
 import styles from "./Addressbook.module.css";
 import { AddressBookEntryClass, AddressKindEnum, ServerChainNameEnum, ZEC_SWAP_CHAIN } from "../appstate";
@@ -353,7 +353,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
         const error =
           result.reason === "not-found"
             ? t("addressbook.zns-not-found")
-            : result.reason === "network"
+            : result.reason === "network" || result.reason === "mixnet-unavailable"
               ? t("addressbook.zns-failed")
               : result.reason === "unsupported-chain"
                 ? t("addressbook.zns-unsupported")
@@ -411,13 +411,25 @@ const AddressBook: React.FC<AddressBookProps> = ({
       isZnsAlias(entry.znsAlias),
   );
 
+  const refreshGenRef = useRef<number>(0);
+  useEffect(() => {
+    refreshGenRef.current += 1;
+    setRefreshingZns(false);
+    setZnsRefreshReview(null);
+    return () => {
+      refreshGenRef.current += 1;
+    };
+  }, [currentWallet?.id, currentChain]);
+
   const refreshContacts = async () => {
+    const gen = ++refreshGenRef.current;
     setRefreshingZns(true);
     try {
       const result = await refreshZnsContacts(refreshableZnsContacts, currentChain);
+      if (refreshGenRef.current !== gen) return;
       setZnsRefreshReview(result);
     } finally {
-      setRefreshingZns(false);
+      if (refreshGenRef.current === gen) setRefreshingZns(false);
     }
   };
 
@@ -460,10 +472,12 @@ const AddressBook: React.FC<AddressBookProps> = ({
           <Button
             variant="quiet"
             size="small"
+            icon={RefreshCwIcon}
+            busy={refreshingZns}
+            style={{ alignSelf: "flex-start" }}
             disabled={refreshingZns || refreshableZnsContacts.length === 0}
             onClick={() => void refreshContacts()}
           >
-            <RefreshCwIcon size={15} aria-hidden="true" />
             {refreshingZns ? "Refreshing ZNS contacts via Nym…" : "Refresh ZNS contacts via Nym"}
           </Button>
 
@@ -552,16 +566,20 @@ const AddressBook: React.FC<AddressBookProps> = ({
                 variant="primary"
                 disabled={znsRefreshReview.updates.length === 0}
                 onClick={() => {
-                  znsRefreshReview.updates.forEach(({ entry, address }) =>
+                  znsRefreshReview.updates.forEach(({ entry, address }) => {
+                    const live = addressBook.find(
+                      (item) => item.label === entry.label && (item.chain ?? currentChain) === (entry.chain ?? currentChain),
+                    );
+                    if (!live) return;
                     editAddressBookEntry(
-                      entry.label,
-                      entry.label,
+                      live.label,
+                      live.label,
                       address,
-                      entry.chain ?? currentChain,
-                      entry.swapChain ?? ZEC_SWAP_CHAIN,
-                      entry.znsAlias,
-                    ),
-                  );
+                      live.chain ?? currentChain,
+                      live.swapChain ?? ZEC_SWAP_CHAIN,
+                      live.znsAlias,
+                    );
+                  });
                   setZnsRefreshReview(null);
                 }}
               >
@@ -575,8 +593,8 @@ const AddressBook: React.FC<AddressBookProps> = ({
               {znsRefreshReview.updates.map(({ entry, previousAddress, address }) => (
                 <div className={styles.refreshDiffRow} key={entry.label}>
                   <strong>{entry.label} · {entry.znsAlias}</strong>
-                  <span>Old: {previousAddress}</span>
-                  <span>New: {address}</span>
+                  <span className={styles.refreshAddr}>Old: {previousAddress}</span>
+                  <span className={styles.refreshAddr}>New: {address}</span>
                 </div>
               ))}
             </div>

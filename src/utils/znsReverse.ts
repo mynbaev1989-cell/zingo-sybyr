@@ -52,7 +52,7 @@ export function extractExternalSentUAs(transfers: readonly Transfer[], ownAddres
 export function routeLabel(route: Route, rttMs: number): string {
   if (route === "cache") return "cache";
   if (route === "clearnet") return "clearnet";
-  return `via Nym · ${(rttMs / 1000).toFixed(1)}s`;
+  return Number.isFinite(rttMs) ? `via Nym · ${(rttMs / 1000).toFixed(1)}s` : "via Nym";
 }
 
 export async function lookupNames(addresses: string[], chain: string): Promise<Map<string, string>> {

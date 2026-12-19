@@ -96,9 +96,9 @@ if (process.platform === "win32") {
     [
       "-NoProfile",
       "-Command",
-      `$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${STAGE_DIR}', '${ZIP_PATH}')`,
+      "$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory($env:SYBYR_STAGE_DIR, $env:SYBYR_ZIP_PATH)",
     ],
-    { cwd: ROOT, stdio: "inherit", shell: false },
+    { cwd: ROOT, stdio: "inherit", shell: false, env: { ...process.env, SYBYR_STAGE_DIR: STAGE_DIR, SYBYR_ZIP_PATH: ZIP_PATH } },
   );
 } else {
   zipRes = spawnSync("zip", ["-r", ZIP_PATH, "."], { cwd: STAGE_DIR, stdio: "inherit", shell: false });

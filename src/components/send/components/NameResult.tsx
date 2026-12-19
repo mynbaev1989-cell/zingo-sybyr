@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
-import cstyles from "../../common/Common.module.css";
+import styles from "./NameResult.module.css";
 import Utils from "../../../utils/utils";
-import { isZnsAlias, resolveZnsAlias, type ZnsRoute } from "../../../utils/zns";
+import { detectSpoofRisk, isZnsAlias, resolveZnsAlias, type ZnsRoute } from "../../../utils/zns";
 import { ServerChainNameEnum } from "../../appstate";
 
 /** How long the field waits after the last keystroke before it looks a name up. */
@@ -14,6 +14,7 @@ const BARE_NAME = /^[a-z0-9]{1,63}$/;
 
 /** The Zcash Name `text` would be: "maria" reads "maria.zec". Empty when it is no name. */
 export const nameQueryOf = (text: string): string => {
+  if (detectSpoofRisk(text)) return "";
   const typed = text.trim().toLowerCase();
   if (!typed || ADDRESS_LIKE.test(typed)) return "";
   if (isZnsAlias(typed)) return typed;
@@ -46,26 +47,31 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
           ? "Could not look the name up right now."
           : `${contact ? `Your contact ${contact}` : "Not in your contacts"} · ${Utils.trimToSmall(lookup.address, 6)}${
             lookup.route === "nym"
-              ? ` · via Nym${lookup.rttMs != null ? ` · ${(lookup.rttMs / 1000).toFixed(1)}s` : ""}`
+              ? ` · via Nym${Number.isFinite(lookup.rttMs) ? ` · ${(lookup.rttMs! / 1000).toFixed(1)}s` : ""}`
               : lookup.route === "cache"
                 ? " · via cache"
                 : lookup.route === "clearnet"
                   ? " · clearnet"
                   : ""
           }`;
-  const toneColor =
+  const toneClass =
     lookup.kind === "missing" || lookup.kind === "failed"
-      ? "var(--fg-danger)"
+      ? styles.danger
       : lookup.kind === "found" && lookup.route === "nym"
-        ? "var(--fg-nym)"
+        ? styles.nym
         : lookup.kind === "found" && lookup.route === "clearnet"
-          ? "var(--fg-warning)"
-          : "var(--fg-muted)";
+          ? styles.warning
+          : styles.muted;
   const body = (
     <>
-      <div style={{ fontWeight: 600, color: "var(--fg-default)" }}>{lookup.name}</div>
-      <div className={cstyles.small} style={{ color: toneColor, marginTop: "4px" }}>
-        {line} {lookup.kind === "failed" && onRetry && <button type="button" onClick={onRetry}>Retry</button>}
+      <div className={styles.name}>{lookup.name}</div>
+      <div className={`${styles.meta} ${toneClass}`}>
+        <span>{line}</span>
+        {lookup.kind === "failed" && onRetry && (
+          <button type="button" className={styles.retry} onClick={onRetry}>
+            Retry
+          </button>
+        )}
       </div>
     </>
   );
@@ -74,23 +80,12 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
       type="button"
       aria-label={`Pay ${lookup.name}`}
       onClick={() => onPick(lookup.name, lookup.address)}
-      style={{
-        display: "block",
-        width: "100%",
-        marginTop: "8px",
-        padding: "12px",
-        background: "var(--bg-canvas)",
-        border: "1px solid var(--border-subtle)",
-        borderRadius: "var(--radius-sm)",
-        color: "inherit",
-        cursor: "pointer",
-        textAlign: "left",
-      }}
+      className={styles.pickButton}
     >
       {body}
     </button>
   ) : (
-    <div role="status" style={{ padding: "8px 4px" }}>
+    <div role="status" aria-live="polite" className={styles.status}>
       {body}
     </div>
   );

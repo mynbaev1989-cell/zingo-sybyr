@@ -14,6 +14,7 @@ import { Checkbox } from "../ui/Choice";
 import { Modal } from "../ui/Modal";
 import Select from "../ui/Select";
 import TextField from "../ui/TextField";
+import styles from "./ClaimZnsModal.module.css";
 
 const terms = [1, 2, 3, 4, 5]
   .map((years) => ({
@@ -61,7 +62,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
     .map((a) => a.encoded_address)
     .filter((a) => matchesChain(a, chain) && !swaps.has(a));
   const [selected, setSelected] = useState("");
-  const address = selected || addresses[0];
+  const address = (selected && addresses.includes(selected) ? selected : addresses[0]) ?? "";
   const [name, setName] = useState("");
   const [term, setTerm] = useState("1y");
   const [rename, setRename] = useState(pending?.rename ?? false);
@@ -105,7 +106,10 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
     setBusy(true);
     setError("");
     try {
-      if (!(await owns(address))) return setError("Choose an address belonging to this wallet.");
+      if (!(await owns(address))) {
+        if (mounted.current) setError("Choose an address belonging to this wallet.");
+        return;
+      }
       if (!mounted.current) return;
       // На testnet кошелёк не обновляет курс ZEC в фоне.
       const rate = zecPrice > 0 ? zecPrice : JSON.parse(await native.zec_price_over_mixnet()).current_price;
@@ -147,15 +151,18 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
       )
         throw new Error();
       const info = await Utils.getAddressInfo(result.treasuryAddress, chain);
+      if (!mounted.current) return;
       if (
         info?.kind !== AddressKindEnum.unified ||
         !info.receivers.some((r) => ["orchard", "sapling", "ironwood"].includes(r))
       ) {
         return setError("The treasury has no valid shielded receiver on this network.");
       }
-      if (mounted.current) setQuote({ ...result, expires: Date.now() + 5 * 60_000 });
+      setQuote({ ...result, expires: Date.now() + 5 * 60_000 });
     } catch {
-      setError("Could not get a valid claim quote via Nym. Check the connection and try again.");
+      if (mounted.current) {
+        setError("Could not get a valid claim quote via Nym. Check the connection and try again.");
+      }
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -210,12 +217,17 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
           try {
             await renameWallet(currentWallet.id, alias);
           } catch {
-            return setError("Registration verified. Could not rename this wallet. Retry without paying again.");
+            if (mounted.current) {
+              setError("Registration verified. Could not rename this wallet. Retry without paying again.");
+            }
+            return;
           }
         }
-        setVerified(true);
+        if (mounted.current) setVerified(true);
       } catch {
-        setError("Registration could not be verified for this address yet. Check again later without paying again.");
+        if (mounted.current) {
+          setError("Registration could not be verified for this address yet. Check again later without paying again.");
+        }
       } finally {
         if (mounted.current) setBusy(false);
       }
@@ -260,7 +272,11 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
             <Checkbox
               checked={rename}
               disabled={busy}
-              onChange={(e) => setRename(e.target.checked)}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setRename(next);
+                setPending({ ...pending, rename: next });
+              }}
               label={<span style={{ overflowWrap: "anywhere" }}>Use {alias} as my wallet name</span>}
             />
             {error && <AlertBanner tone="warning">{error}</AlertBanner>}
@@ -334,42 +350,28 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
       {error && <AlertBanner tone="warning">{error}</AlertBanner>}
       {ready && quote && (
         <>
-          <p role="status" style={{ color: "var(--fg-nym)", margin: "8px 0 4px", fontWeight: 600 }}>
+          <p role="status" className={styles.available}>
             {name}.zcash is available via Nym
           </p>
-          <p style={{ margin: "0 0 6px", fontSize: "var(--text-sm)" }}>
-            The registry price is USD {quote.usdPrice}. Including the 2% buffer, you pay {(ready / 1e8).toFixed(8)}{" "}
-            {chain === "test" ? "TAZ" : "ZEC"}. Network fee calculated in Send.
+          <p className={styles.price}>
+            The registry price is USD {quote.usdPrice}. Including the 2% buffer, you pay{" "}
+            {Utils.maxPrecisionTrimmed(ready / 1e8)} {chain === "test" ? "TAZ" : "ZEC"}. Network fee calculated in Send.
           </p>
-          <details
-            style={{
-              overflowWrap: "anywhere",
-              fontSize: "var(--text-xs)",
-              background: "var(--bg-canvas)",
-              border: "1px solid var(--border-subtle)",
-              borderRadius: "var(--radius-sm)",
-              padding: "8px 10px",
-              margin: "6px 0",
-            }}
-          >
-            <summary style={{ cursor: "pointer", color: "var(--fg-muted)" }}>
+          <details className={styles.details}>
+            <summary className={styles.summary}>
               Check the treasury address and memo from your resolver
             </summary>
-            <p style={{ fontFamily: "var(--font-mono)", fontSize: "var(--text-2xs)", color: "var(--fg-muted)", margin: "6px 0 4px" }}>
-              {quote.treasuryAddress}
-            </p>
-            <p style={{ fontFamily: "var(--font-mono)", fontSize: "var(--text-2xs)", color: "var(--fg-muted)", margin: 0 }}>
-              {quote.memo}
-            </p>
+            <p className={styles.monoLine}>{quote.treasuryAddress}</p>
+            <p className={styles.monoLineLast}>{quote.memo}</p>
           </details>
-          <div style={{ margin: "8px 0 4px", overflowWrap: "anywhere" }}>
+          <div className={styles.renameWrap}>
             <Checkbox
               checked={rename}
               onChange={(e) => setRename(e.target.checked)}
               label={<span style={{ overflowWrap: "anywhere" }}>Use {name}.zcash as my wallet name</span>}
             />
           </div>
-          <p style={{ margin: "4px 0 0", fontSize: "var(--text-xs)", color: "var(--fg-muted)" }}>
+          <p className={styles.note}>
             Keep the amount and memo unchanged and leave Reply-To off. After confirmation, open the wallet menu and
             select Check registration to verify the name{rename && " and rename this wallet"}.
           </p>

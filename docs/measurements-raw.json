@@ -1,23 +1,23 @@
 {
-  "generatedAt": "2026-12-19T10:32:52.742Z",
+  "generatedAt": "2026-12-19T12:52:14.714Z",
   "runs": 5,
-  "nymBootMs": 6058,
+  "nymBootMs": 14079,
   "clearnetCallsObserved": 0,
   "operations": {
     "mainnetResolve": {
       "label": "Mainnet ZNS Resolve (`zechariah`, fresh Nym exit)",
       "okRuns": 5,
       "metrics": {
-        "min": 1937,
-        "median": 2602,
-        "p95": 3762,
-        "max": 3762,
+        "min": 1993,
+        "median": 2466,
+        "p95": 3256,
+        "max": 3256,
         "runs": [
-          2773,
-          3762,
-          1937,
-          2427,
-          2602
+          2527,
+          2466,
+          1993,
+          3256,
+          2377
         ]
       },
       "extra": "endpoint=https://main.zcashnames.com"
@@ -26,16 +26,16 @@
       "label": "Testnet ZNS Resolve (`almatymeetup`, fresh Nym exit)",
       "okRuns": 5,
       "metrics": {
-        "min": 2146,
-        "median": 2329,
-        "p95": 4841,
-        "max": 4841,
+        "min": 2229,
+        "median": 2583,
+        "p95": 2829,
+        "max": 2829,
         "runs": [
-          2186,
-          2329,
-          4557,
-          4841,
-          2146
+          2599,
+          2829,
+          2583,
+          2229,
+          2420
         ]
       },
       "extra": "route=nym"
@@ -44,33 +44,34 @@
       "label": "Testnet ZNS Doctor Probe (`status`, fresh Nym exit)",
       "okRuns": 5,
       "metrics": {
-        "min": 2335,
-        "median": 3462,
-        "p95": 12376,
-        "max": 12376,
+        "min": 1771,
+        "median": 3246,
+        "p95": 12488,
+        "max": 12488,
         "runs": [
-          3462,
-          2335,
-          2367,
-          3590,
-          12376
+          12488,
+          3246,
+          2979,
+          3677,
+          1771
         ]
       },
-      "extra": "height=4762090"
+      "extra": "height=4762441"
     },
     "mainnetProfileAndAvatar": {
       "label": "Zcash.me Profile + Avatar OVER NYM (`zechariah`)",
-      "okRuns": 4,
+      "okRuns": 5,
       "metrics": {
-        "min": 1735,
-        "median": 2841,
-        "p95": 7113,
-        "max": 7113,
+        "min": 6121,
+        "median": 7552,
+        "p95": 26713,
+        "max": 26713,
         "runs": [
-          3127,
-          1735,
-          7113,
-          2555
+          26713,
+          6163,
+          6121,
+          8016,
+          7552
         ]
       },
       "extra": "verdict=verified-match · avatar=PNG/JPEG/WebP over Nym"
@@ -78,11 +79,11 @@
     "ramCacheHit": {
       "okRuns": 5,
       "samplesMs": [
-        0.048,
-        0.011,
-        0.007,
-        0.006,
-        0.011
+        0.041,
+        0.005,
+        0.003,
+        0.003,
+        0.009
       ],
       "route": "cache"
     }

@@ -58,25 +58,58 @@ type ReceiveProps = {
 function OwnName({ address, chain }: { address: string; chain: string }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
+  const [failed, setFailed] = useState(false);
+  const genRef = React.useRef(0);
+  React.useEffect(() => {
+    genRef.current += 1;
+    setBusy(false);
+    setResult("");
+    setFailed(false);
+    return () => {
+      genRef.current += 1;
+    };
+  }, [address, chain]);
+
   const check = async () => {
+    const gen = ++genRef.current;
     setBusy(true);
     setResult("");
+    setFailed(false);
     try {
       const labels = await lookupNames([address], chain);
+      if (genRef.current !== gen) return;
       setResult(labels.get(address) ?? "No registered names found");
     } catch {
+      if (genRef.current !== gen) return;
+      setFailed(true);
       setResult("Could not check this address via Nym");
     } finally {
-      setBusy(false);
+      if (genRef.current === gen) setBusy(false);
     }
   };
 
+  const toneColor = failed
+    ? "var(--fg-danger)"
+    : result.includes("clearnet")
+      ? "var(--fg-warning)"
+      : result.includes("via Nym")
+        ? "var(--fg-nym)"
+        : "var(--fg-muted)";
+
   return (
-    <div>
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-8)" }}>
       <Button variant="secondary" size="small" onClick={check} busy={busy}>
         Check my ZNS name
-      </Button>{" "}
-      <span role="status" style={{ color: "var(--fg-muted)", overflowWrap: "anywhere" }}>
+      </Button>
+      <span
+        role="status"
+        style={{
+          color: toneColor,
+          fontSize: "var(--text-xs)",
+          fontVariantNumeric: "tabular-nums",
+          overflowWrap: "anywhere",
+        }}
+      >
         {result || "Sends only the selected address to the resolver via Nym."}
       </span>
     </div>

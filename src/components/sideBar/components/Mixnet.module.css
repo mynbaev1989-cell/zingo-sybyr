@@ -65,7 +65,30 @@
 
 .stepValue {
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+.vkDetails {
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--bottom-sheet-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.vkSummary {
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.vkCode {
+  display: block;
+  margin-top: var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--fg-default);
 }
 
 .fine {

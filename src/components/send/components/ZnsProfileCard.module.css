@@ -38,18 +38,24 @@
   white-space: nowrap;
 }
 
+.cardHeader > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .handle,
 .muted {
   color: var(--fg-muted);
+  overflow-wrap: anywhere;
 }
 
 .avatar,
 .avatarFallback {
   display: grid;
   place-items: center;
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
+  flex: 0 0 var(--avatar-medium-size);
+  width: var(--avatar-medium-size);
+  height: var(--avatar-medium-size);
   border-radius: var(--radius-pill);
 }
 
@@ -97,11 +103,13 @@
 .dangerText {
   color: var(--fg-danger);
   font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
 }
 
 .warningText {
   color: var(--fg-warning);
   font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
 }
 
 .bio {
@@ -128,6 +136,7 @@
 
 .route {
   color: var(--fg-nym);
+  font-variant-numeric: tabular-nums;
 }
 
 .retry {

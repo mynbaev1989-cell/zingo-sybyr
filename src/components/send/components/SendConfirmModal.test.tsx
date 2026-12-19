@@ -712,6 +712,26 @@ describe("SendConfirmModal review", () => {
       );
       expect(screen.queryByLabelText(/Include my ZNS Reply-To/i)).not.toBeInTheDocument();
     });
+
+    it("suppresses ZNS Reply-To checkbox for transparent-only Unified Addresses", async () => {
+      (native.parse_address as jest.Mock).mockResolvedValue(
+        JSON.stringify({
+          status: "success",
+          chain_name: ServerChainNameEnum.mainChainName,
+          address_kind: "unified",
+          receivers_available: ["transparent"],
+        }),
+      );
+      const namedWallet = { ...mainnetWallet, alias: "zingosybyr.zcash" };
+      render(
+        <SendConfirmModal
+          {...makeProps({ toaddr: { to, amount: 1 }, balance: { confirmedOrchardBalance: 10 } })}
+        />,
+        { contextOverrides: { currentWallet: namedWallet } },
+      );
+      expect(await screen.findByText("Deshielded")).toBeInTheDocument();
+      expect(screen.queryByLabelText(/Include my ZNS Reply-To/i)).not.toBeInTheDocument();
+    });
   });
 
   it("Tests that the fee, the privacy, the route and the total are stated once", () => {

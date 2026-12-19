@@ -78,7 +78,13 @@ const ZnsProfileCard: React.FC<ZnsProfileCardProps> = ({ name, chain, znsAddress
 
   const profile = result.profile;
   const mismatch = result.addressMismatch || profile.address !== znsAddress;
-  const tone = mismatch ? styles.danger : result.verdict === "clearnet-warning" ? styles.warning : styles.verified;
+  const tone = mismatch
+    ? styles.danger
+    : result.verdict === "clearnet-warning" || profile.isSuffixedClone
+      ? styles.warning
+      : result.verdict === "verified-match"
+        ? styles.verified
+        : styles.neutral;
   const label = mismatch
     ? "Address mismatch"
     : result.verdict === "clearnet-warning"

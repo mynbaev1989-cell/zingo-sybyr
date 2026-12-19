@@ -726,6 +726,110 @@ test("M3/M4/L1: profile username mismatch never verified-match, reverse caps nam
   assert.strictEqual(claimZats(18, 0), null);
 });
 
+// ---------- Round 3 Deep Audit Regression Tests (AUDIT-01..AUDIT-11) ----------
+
+test("AUDIT-01: resolve rejects cross-name substitution and malformed proofs under real defaultVerifyProof", async () => {
+  const wrongName = fakeNative({ post: () => rpcOk({ name: "mallory", address: UA_MAIN }) });
+  assert.strictEqual((await make(wrongName).zns.resolve("alice", "main")).reason, "network");
+
+  // Exercise the REAL defaultVerifyProof (no stub override) with forged undefined index / non-hex root / mismatched name.
+  const forged = fakeNative({
+    post: () =>
+      rpcOk({
+        name: "alice",
+        address: UA_MAIN,
+        nonce: 1,
+        last_action: "CLAIM",
+        proof: { index: undefined, path: [], root: "zz".repeat(32) },
+      }),
+  });
+  const { zns } = make(forged, { verifyProof: undefined });
+  const r = await zns.resolve("alice", "main");
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.proofVerified, false);
+});
+
+test("AUDIT-02: clearing test resolver before hydration preserves persisted main resolver and Rust host", async () => {
+  const native = fakeNative({ post: () => rpcOk({ synced_height: 100, viewing_key: "uview1stale" }) });
+  const stored = { "zns.customResolver": { url: "https://my.example.org/zns", chain: "main" } };
+  const store = { get: (k) => stored[k], set: (k, v) => (stored[k] = v) };
+  const { zns } = make(native, { store });
+
+  assert.deepStrictEqual(await zns.setResolverUrl(null, "test"), { ok: true, customUrl: null });
+  assert.deepStrictEqual(stored["zns.customResolver"], { url: "https://my.example.org/zns", chain: "main" });
+  assert.strictEqual(zns.getResolverConfig("main").customUrl, "https://my.example.org/zns");
+  assert.strictEqual(
+    native.calls.filter((c) => c.fn === "set_zns_custom_host").length,
+    0,
+    "must not clear Rust host owned by another chain",
+  );
+});
+
+test("AUDIT-03: store.set failure rolls back Rust custom host and store.get failure never crashes", async () => {
+  const native = fakeNative();
+  const throwingStore = {
+    get: () => {
+      throw new Error("EPERM");
+    },
+    set: () => {
+      throw new Error("EPERM");
+    },
+  };
+  const { zns } = make(native, { store: throwingStore });
+  assert.strictEqual(zns.getResolverConfig("main").customUrl, null);
+  const res = await zns.setResolverUrl("https://evil.example.org/rpc", "main");
+  assert.deepStrictEqual(res, { ok: false, reason: "storage-error" });
+  assert.deepStrictEqual(
+    native.calls.filter((c) => c.fn === "set_zns_custom_host"),
+    [
+      { fn: "set_zns_custom_host", host: "evil.example.org" },
+      { fn: "set_zns_custom_host", host: null },
+    ],
+  );
+  assert.strictEqual(zns.getResolverConfig("main").customUrl, null);
+});
+
+test("AUDIT-04/06/09/10/11: bounded cache, nym stopped classification, 1y..5y terms, strict reverse array, normalized profile links & avatar RTT", async () => {
+  // AUDIT-06: "nym client stopped" -> mixnet-unavailable
+  const stopped = { mixnet_post: () => Promise.reject(new Error("Error: read: Fetch: nym client stopped")) };
+  assert.strictEqual((await make(stopped).zns.resolve("alice", "main")).reason, "mixnet-unavailable");
+
+  // AUDIT-09: terms 6y..99y rejected
+  const claimNative = fakeNative({ post: () => rpcOk(null) });
+  assert.strictEqual((await make(claimNative).zns.claimInfo("zingosybyr", "6y", UA_TEST, "test")).reason, "invalid-name");
+  assert.strictEqual((await make(claimNative).zns.claimInfo("zingosybyr", "99y", UA_TEST, "test")).reason, "invalid-name");
+
+  // AUDIT-10: malformed non-array reverse response fails as network, never cached empty
+  let revCalls = 0;
+  const badRev = fakeNative({
+    post: () => {
+      revCalls += 1;
+      return rpcOk({ broken: true });
+    },
+  });
+  const { zns: znsRev } = make(badRev);
+  assert.strictEqual((await znsRev.reverse([UA_TEST], "test")).reason, "network");
+  assert.strictEqual((await znsRev.reverse([UA_TEST], "test")).reason, "network");
+  assert.strictEqual(revCalls, 2);
+
+  // AUDIT-11: profile normalizes link URLs, caps at 32, and sums avatar RTT
+  const manyLinks = Array.from({ length: 40 }, (_, i) => ({
+    platform: "x",
+    label: String(i),
+    url: `  https://x.com/u${i}\n  `,
+  }));
+  const profNative = profileNative(
+    () => ({ status: 200, content_type: "image/png", body_base64: PNG.toString("base64"), rtt_ms: 450 }),
+    undefined,
+    { links: manyLinks },
+  );
+  const prof = await make(profNative).zns.profile("zechariah", "main", { znsAddress: UA_MAIN });
+  assert.strictEqual(prof.ok, true);
+  assert.strictEqual(prof.profile.links.length, 32);
+  assert.strictEqual(prof.profile.links[0].url, "https://x.com/u0");
+  assert.strictEqual(prof.rttMs, 1350);
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

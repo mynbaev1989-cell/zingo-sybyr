@@ -119,7 +119,7 @@ function checkNoRendererExternalFetch() {
     "src/components/history/History.tsx",
     "src/components/history/components/TransferDrawer.tsx",
     "src/components/messages/Messages.tsx",
-    "src/components/messages/MessageCard.tsx",
+    "src/components/messages/components/MessageCard.tsx",
     "src/components/receive/Receive.tsx",
     "src/components/receive/components/VerifyAddressModal.tsx",
     "src/components/sideBar/components/MixnetDoctor.tsx",
@@ -129,7 +129,9 @@ function checkNoRendererExternalFetch() {
   ];
   for (const rel of candidateFiles) {
     const full = path.join(ROOT, rel);
-    if (!fs.existsSync(full)) continue;
+    if (!fs.existsSync(full)) {
+      throw new Error(`VERIFY CONFIG ERROR: expected renderer module missing: ${rel}`);
+    }
     const src = fs.readFileSync(full, "utf8");
     if (/\bfetch\s*\(/.test(src)) {
       throw new Error(`SECURITY VIOLATION: direct fetch() call found in renderer file ${rel}`);

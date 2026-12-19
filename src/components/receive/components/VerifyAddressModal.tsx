@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { ContextApp } from "../../../context/ContextAppState";
+import { detectSpoofRisk } from "../../../utils/zns";
 import { resolvePrivateName, routeLabel } from "../../../utils/znsReverse";
 import { CircleCheckIcon, CircleXIcon } from "lucide-react";
 import { native } from "../../../electronBridge";
@@ -51,8 +52,12 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
       let target = address;
       if (isName) {
         // Поддерживаем регистронезависимые .zcash и .zec алиасы, как в Send.
-        const name = /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i.exec(input.trim())?.[1]?.toLowerCase();
-        if (!name || !currentWallet) throw new Error("Use a name like alice.zcash or alice.zec");
+        const name = detectSpoofRisk(input)
+          ? undefined
+          : /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i.exec(input.trim())?.[1]?.toLowerCase();
+        if (!name || !currentWallet) {
+          throw new Error("Could not verify: use plain Latin letters and numbers like alice.zcash or alice.zec");
+        }
         const resolved = await resolvePrivateName(name, currentWallet.chain_name);
         if (request !== generation.current) return;
         target = resolved.address;
@@ -62,8 +67,9 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
       if (request === generation.current) setMine(answer.is_wallet_address === true);
     } catch (err) {
       if (request === generation.current) {
+        const message = String(err instanceof Error ? err.message : err);
         setError(
-          isName ? "Could not verify this name via Nym" : String(err instanceof Error ? err.message : err),
+          isName && !message.startsWith("Could not verify:") ? "Could not verify this name via Nym" : message,
         );
       }
     } finally {
@@ -105,7 +111,21 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
         }}
         onKeyDown={(e) => e.key === "Enter" && !!address && !busy && verify()}
       />
-      {route && <p className={styles.verifySub}>{route}</p>}
+      {route && (
+        <p
+          className={styles.verifySub}
+          style={{
+            color: route.includes("clearnet")
+              ? "var(--fg-warning)"
+              : route.includes("via Nym")
+                ? "var(--fg-nym)"
+                : "var(--fg-muted)",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {route}
+        </p>
+      )}
       {mine !== null && (
         <div className={`${styles.verifyResult} ${mine ? styles.verifyMine : styles.verifyNotMine}`} role="status">
           <Icon icon={mine ? CircleCheckIcon : CircleXIcon} size="sm" />

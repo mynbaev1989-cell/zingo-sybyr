@@ -129,7 +129,7 @@ export async function resolveZnsAlias(
   { fresh = false, allowClearnet }: { fresh?: boolean; allowClearnet?: boolean } = {},
 ): Promise<ZnsResolveResult> {
   const bare = aliasOrName.includes(".") ? extractZnsName(aliasOrName) : aliasOrName.trim().toLowerCase();
-  if (!bare || !ZNS_NAME_RE.test(bare)) return { ok: false, reason: "invalid-name" };
+  if (!bare || !ZNS_NAME_RE.test(bare) || detectSpoofRisk(aliasOrName)) return { ok: false, reason: "invalid-name" };
 
   const cacheKey = `${chain}:${bare}:clearnet-${allowClearnet === true}`;
   const cached = cache.get(cacheKey);
@@ -142,9 +142,17 @@ export async function resolveZnsAlias(
   const ipcOpts: { allowClearnet?: boolean; fresh?: boolean } = {};
   if (allowClearnet !== undefined) ipcOpts.allowClearnet = allowClearnet;
   if (fresh) ipcOpts.fresh = true;
-  const result: ZnsResolveResult = await (Object.keys(ipcOpts).length === 0
-    ? ipcRenderer.invoke("zns:resolve", bare, chain)
-    : ipcRenderer.invoke("zns:resolve", bare, chain, ipcOpts));
+  let result: ZnsResolveResult;
+  try {
+    result = await (Object.keys(ipcOpts).length === 0
+      ? ipcRenderer.invoke("zns:resolve", bare, chain)
+      : ipcRenderer.invoke("zns:resolve", bare, chain, ipcOpts));
+  } catch {
+    return { ok: false, reason: "network" };
+  }
+  if (!result) {
+    return { ok: false, reason: "network" };
+  }
 
   // Reject failed Merkle proofs rather than treating them as valid or caching them.
   if (result?.ok && result.proofVerified === false) {

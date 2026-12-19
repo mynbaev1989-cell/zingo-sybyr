@@ -357,7 +357,9 @@ const ToAddrBox = ({
   // The label's tag says who or what the address is; the help line under the
   // field says what paying it means.
   const tag: React.ReactNode = showZns ? (
-    <Badge tone="zns">ZNS · {znsAlias}</Badge>
+    <Badge tone="zns" title={znsAlias} style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}>
+      ZNS · {znsAlias}
+    </Badge>
   ) : shownContactLabel ? (
     <Badge tone="contact">{t("sendscreen.contact-tag", { name: shownContactLabel })}</Badge>
   ) : addressKind !== undefined ? (
@@ -523,7 +525,10 @@ const ToAddrBox = ({
           closeModal={() => setScanOpen(false)}
           // The same door a typed or pasted address goes through, so a code
           // carrying a request with several recipients fills them all.
-          onScanned={(text) => updateToField(text, null, null)}
+          onScanned={(text) => {
+            setZnsAlias("");
+            updateToField(text, null, null);
+          }}
           // Judged before it lands in the field: a code from another wallet's
           // world would otherwise sit there as an invalid address.
           validate={async (text) => {
@@ -564,7 +569,9 @@ const ToAddrBox = ({
           closeModal={() => setContactsOpen(false)}
           onSelect={(address) => {
             // Straight into the field, so the same validation, ZNS check and
-            // contact badge run as if it had been typed.
+            // contact badge run as if it had been typed; clear any prior ZNS alias
+            // so pre-sign recheck never overwrites the newly selected contact.
+            setZnsAlias("");
             setToLocal(address);
             updateToField(address, null, null);
           }}

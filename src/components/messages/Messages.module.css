@@ -149,6 +149,8 @@
 .reply {
   font-size: var(--text-xs);
   color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .foot {

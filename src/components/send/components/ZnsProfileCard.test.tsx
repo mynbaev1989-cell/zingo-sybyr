@@ -71,6 +71,7 @@ describe("ZnsProfileCard", () => {
     );
     expect(await screen.findByText(/numeric suffix; its name differs from julian\.zcash/i)).toBeInTheDocument();
     expect(screen.getByText("julian-1782.zcash")).toBeInTheDocument();
+    expect(screen.getByText("ZNS name · profile not verified").className).not.toContain("verified");
   });
 
   it("warns on mixed-script homoglyphs in displayName without flagging pure Cyrillic names", async () => {

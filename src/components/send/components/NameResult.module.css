@@ -1,0 +1,75 @@
+.pickButton {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-8);
+  padding: var(--space-12);
+  border: 1px solid var(--bottom-sheet-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--motion-fast) ease;
+}
+
+.pickButton:hover {
+  border-color: var(--border-focus);
+}
+
+.pickButton:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.status {
+  padding: var(--space-8) var(--space-4);
+}
+
+.name {
+  font-weight: var(--weight-semibold);
+  color: var(--fg-default);
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--fg-muted);
+}
+
+.nym {
+  color: var(--fg-nym);
+}
+
+.warning {
+  color: var(--fg-warning);
+}
+
+.danger {
+  color: var(--fg-danger);
+}
+
+.retry {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--fg-accent);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.retry:hover {
+  color: var(--fg-default);
+}

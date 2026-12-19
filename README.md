@@ -15,7 +15,7 @@ After installing dependencies with `yarn setup`:
 ```bash
 yarn sybyr:verify
 ```
-Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` (runs deterministic vector SHA-256 and production conformance, preload boundary check, zero renderer `fetch()` check, LavaMoat 0-diff check, Electron main ESLint, 34 Electron main security tests, and 31 Jest suites including `tokens.test.ts`). Live Nym 4.0 checks (`node scripts/sybyr-e2e.js --live`) require the compiled `src/native.node` addon.
+Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` (runs deterministic vector SHA-256 and production conformance, preload boundary check, zero renderer `fetch()` check, LavaMoat 0-diff check, Electron main ESLint, 38 Electron main security tests, and 31 Jest suites including `tokens.test.ts`). Live Nym 4.0 checks (`node scripts/sybyr-e2e.js --live`) require the compiled `src/native.node` addon.
 
 * **Event:** Zcash Build Weekend Kazakhstan (Dec 19 to 20, 2026)
 * **Dual Entry:** Zingo × Zcash Name Service Challenge & Category II (Identity, Access & Communication)
@@ -55,7 +55,7 @@ Zingo Sybyr (Kazakh *"Сыбыр"*, whisper) adds a complete private ZNS identit
 |---|---|---|
 | **In-App `ZNS:claim` + Wallet Rename** | Testnet | Registered `zingosybyr.zcash` (1y, `0.02698294 TAZ`) via Nym 4.0. Confirmed TXID: [`eb3a8618da9cee0305c83e9cb3770027a1c6a0bf22373380f659628c45bd5da4`](https://testnet.zecblock.com/transactions/eb3a8618da9cee0305c83e9cb3770027a1c6a0bf22373380f659628c45bd5da4). Received on-chain `zns-mint` receipt (`registered until 19 Dec 2027`, [ZNS Explorer](https://testnet.zcashnames.com/explorer?name=zingosybyr)), verified ownership via `check_my_address`, and natively renamed wallet to `zingosybyr.zcash`. |
 | **Shielded Payment + `sybyr:zingosybyr` Reply-To** | Testnet | Sent `0.001 TAZ` to `almatymeetup.zcash` via Nym 4.0 with opt-in `sybyr:zingosybyr` memo. Confirmed TXID: [`714a58004df4114075c5ce3bcaefed16404c1887454d4105b7162f970ea55b64`](https://testnet.zecblock.com/transactions/714a58004df4114075c5ce3bcaefed16404c1887454d4105b7162f970ea55b64). Reverse-resolved in History & Messages as `almatymeetup.zcash, almatyvoter.zcash`. |
-| **Zero-Leak Mainnet Profile + Avatar** | Mainnet | Resolved `zechariah.zcash` over Nym (`1.7 s` in live UI capture; `2.6 s` `N=5` median in [`MEASUREMENTS.md`](docs/MEASUREMENTS.md)) and fetched its live JPEG avatar (`30,643`-char `data:image/jpeg;base64` URI) inside Rust over Nym 4.0 (`0` JavaScript `fetch()` or injected clearnet calls under SES `lockdown` in `scripts/sybyr-e2e.js --live`). |
+| **Zero-Leak Mainnet Profile + Avatar** | Mainnet | Resolved `zechariah.zcash` over Nym (`1.7 s` in live UI capture; `2.5 s` `N=5` median in [`MEASUREMENTS.md`](docs/MEASUREMENTS.md)) and fetched its live JPEG avatar (`30,643`-char `data:image/jpeg;base64` URI) inside Rust over Nym 4.0 (`0` JavaScript `fetch()` or injected clearnet calls under SES `lockdown` in `scripts/sybyr-e2e.js --live`). |
 
 ![Testnet Send confirmation with renamed zingosybyr.zcash wallet, opt-in Reply-To, and pre-sign ZNS re-check over Nym](docs/assets/sybyr-testnet-replyto-confirm.png)
 
@@ -142,7 +142,7 @@ node scripts/sybyr-e2e.js --live
 # Multi-run (N=5) Nym 4.0 latency measurements -> docs/MEASUREMENTS.md + docs/measurements-raw.json
 node scripts/sybyr-bench.js --nym
 
-# Full repository Jest suite (182 suites, 2,222 tests)
+# Full repository Jest suite (182 suites, 2,226 tests)
 node scripts/test.js --watchAll=false
 
 # Rust lock-discipline & netutils tests (--test-threads=1 on Windows)

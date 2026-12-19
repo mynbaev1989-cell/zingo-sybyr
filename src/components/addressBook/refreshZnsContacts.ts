@@ -1,5 +1,6 @@
 import { AddressBookEntryClass, ServerChainNameEnum, ZEC_SWAP_CHAIN } from "../appstate";
 import { resolveZnsAlias, isZnsAlias } from "../../utils/zns";
+import { matchesChain } from "../../utils/znsReverse";
 
 export type ZnsContactUpdate = {
   entry: AddressBookEntryClass;
@@ -64,6 +65,8 @@ export async function refreshZnsContacts(
       if (!result.ok) {
         if (result.reason === "not-found") notFound++;
         else failed++;
+      } else if (result.route === "clearnet" || !matchesChain(result.address, chain)) {
+        failed++;
       } else if (result.address === entry.address) {
         unchanged++;
       } else {

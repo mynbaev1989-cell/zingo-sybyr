@@ -199,7 +199,7 @@ it("validates the actual treasury receivers using the native parser", async () =
 it("obtains a missing reference rate privately and invalidates a quote on term changes", async () => {
   openClaim({ zecPrice: 0 });
   check();
-  expect(await screen.findByText(/0.03060000 TAZ/)).toBeInTheDocument();
+  expect(await screen.findByText(/0\.0306 TAZ/)).toBeInTheDocument();
   expect(native.zec_price_over_mixnet).toHaveBeenCalledTimes(1);
   const term = screen.getByLabelText("Registration period");
   expect(Array.from((term as HTMLSelectElement).options, (o) => o.value)).toEqual([
@@ -340,7 +340,7 @@ it("prepares a mainnet claim with the selected period and receiving address", as
     }),
   );
   check();
-  expect(await screen.findByText(/0.15300000 ZEC/)).toBeInTheDocument();
+  expect(await screen.findByText(/0\.153 ZEC/)).toBeInTheDocument();
   expect(invoke).toHaveBeenLastCalledWith("zns:claimInfo", quote.name, "5y", ua, "main", { zecUsdPrice: 600 });
   fireEvent.click(button("Review in Send"));
   expect(setSendTo).toHaveBeenCalledWith(
