@@ -1,13 +1,13 @@
 # Zingo Sybyr — Team & AI Agent Rules (`AGENTS.md`)
 
 **Project:** Zingo Sybyr ("Sybyr" = Kazakh for *whisper*) — privacy-first ZNS identity layer for Zingo PC.
-**Base Version:** Official `zingolabs/zingo-pc:dev` (`70630d68`, Nym 4.0 in-process + PR #531/#533, no `nym-proxy.exe`) & `zingolabs/zingolib:dev` (`ccd9868a`).
+**Base Version:** Official `zingolabs/zingo-pc:dev` (`70630d68`, merged as `55be17c7`, Nym 4.0 in-process + PR #531/#533, no `nym-proxy.exe`) & `zingolabs/zingolib` rev `c50a0bdf1c393eca7a7b9431d723c273582206e2` (`mynbaev1989-cell/zingolib` branch `feat/mixnet-post`).
 **Event:** Zcash Build Weekend Kazakhstan · Cutoff: **2026-12-20 23:59 UTC+5** (feature freeze: **2026-12-20 15:00 UTC+5**).
-**Dual submission (same repo, commit, demo):**
+**Dual entry (same repo, commit, demo at `buildz.cash/submit`):**
 1. **Zingo × Zcash Name Service Challenge** ($700)
 2. **Identity, Access & Communication** ($650)
 
-Read `docs/SYBYR_CONTRACTS.md` (v2.2) before writing code. All 4 teammates follow this file as the single source of truth.
+Read `docs/SYBYR_CONTRACTS.md` (v2.3) before writing code. All 4 teammates follow this file as the single source of truth.
 
 ## 1. Environment & Verified Commands
 
@@ -37,10 +37,10 @@ $env:CARGO_TARGET_DIR = "C:\Users\Public\zingo-target"
 
 ## 3. Team Workflow & Branch Isolation (4-Person Parallel Split)
 
-- **Track 1 (`track1/rust-nym-post`):** Forked `zingolib` (`feat/mixnet-post` off `ccd9868a`: `NetworkAccess::post_with_timeout` / `get_with_timeout` + `LightClient::network_access`) + lock-free `native/src/lib.rs` + `lock_discipline_tests.rs` + `public/znsIdentity.js` (7 IPC handlers, Mainnet failover, avatar bytes over Nym) + `public/znsIdentity.test.js`. *Skills: `ponytail`, `systematic-debugging`, `security-audit`.*
-- **Track 2 (`track2/send-profile-contacts`):** `src/utils/zns.ts` + Send/QuickSend 4-state `ZnsProfileCard.tsx` + debounce/cancel + **Sybyr Spoof Shield** (homoglyphs/suffixes) + `SendConfirmModal.tsx` (Mismatch lock + opt-in `sybyr:<name>` Reply-To) + 1-tap Address Book Refresh (shuffle/jitter + diff) + Jest tests. *Skills: `ponytail`, `systematic-debugging`, `unslop`.*
-- **Track 3 (`track3/history-claim-qa`):** Private Reverse Lookup (`znsReverse.ts`, `History.tsx`, `TransferDrawer.tsx`, `Messages.tsx` + 1-click Reply) + `Receive.tsx` own-ZNS badge + `VerifyAddressModal.tsx` (`check_my_address`) + `MixnetDoctor` ZNS POST probe & Custom Resolver + Should/v1.1 `ClaimZnsModal.tsx`. *Skills: `ponytail`, `systematic-debugging`, `unslop`.*
-- **Track 4 (Architect / QA / Release / Docs & Demo):** Integration merges into `dev`, `scripts/sybyr-e2e.js` (SES `forbiddenFetch` spy), `scripts/sybyr-verify.js`, `.github/workflows/sybyr-ci.yml`, `vectors/sybyr-vectors.json` + `SHA256SUMS`, `FINDINGS.md` + upstream Draft PR, `THREAT_MODEL.md`, `MEASUREMENTS.md` (`N=5` + 0-clearnet audit), GitHub Release `verification.zip`, 8-section `README.md`, live Testnet TAZ closed loop & 2:40 demo. *Skills: `security-audit`, `readme-design`, `humanizer`.*
+- **Track 1 (`track1/rust-nym-post`) — `@Novichok-prog` (Claude Pro · Opus 5.5):** Forked `zingolib` (`mynbaev1989-cell/zingolib`, branch `feat/mixnet-post` cut from `c50a0bdf1c393eca7a7b9431d723c273582206e2`: `NetworkAccess::post_with_timeout` / `get_with_timeout` + `LightClient::network_access`) + lock-free `native/src/lib.rs` + `lock_discipline_tests.rs` + `public/znsIdentity.js` (7 IPC handlers, Mainnet failover, avatar bytes over Nym) + `public/znsIdentity.test.js`. *Skills: `ponytail`, `systematic-debugging`, `security-audit`.*
+- **Track 2 (`track2/send-profile-contacts`) — `@erasyltregali-art` (ChatGPT Plus · Astra 6.3):** `src/utils/zns.ts` + Send/QuickSend 4-state `ZnsProfileCard.tsx` + debounce/cancel + **Sybyr Spoof Shield** (homoglyphs/suffixes) + `SendConfirmModal.tsx` (Mismatch lock + opt-in `sybyr:<name>` Reply-To) + 1-tap Address Book Refresh (shuffle/jitter + diff) + Jest tests. *Skills: `ponytail`, `systematic-debugging`, `unslop`.*
+- **Track 3 (`track3/history-claim-qa`) — `@orazymbetayatolla-stack` (ChatGPT Plus · Astra 6.3):** Private Reverse Lookup (`znsReverse.ts`, `History.tsx`, `TransferDrawer.tsx`, `Messages.tsx` + 1-click Reply) + `Receive.tsx` own-ZNS badge + `VerifyAddressModal.tsx` (`check_my_address`) + `MixnetDoctor` ZNS POST probe & Custom Resolver + `ClaimZnsModal.tsx` (with native `renameWallet` opt-in *"Use `<name>.zcash` as my wallet name"*). *Skills: `ponytail`, `systematic-debugging`, `unslop`.*
+- **Track 4 (`dev` — Chief Architect / QA / Release / Docs & Demo) — `@mynbaev1989-cell` (Antigravity · Gemini):** Integration merges into `dev`, native `yarn neon` builds, `scripts/sybyr-e2e.js` (SES `forbiddenFetch` spy), `scripts/sybyr-verify.js`, `.github/workflows/sybyr-ci.yml`, `vectors/sybyr-vectors.json` + `SHA256SUMS`, `FINDINGS.md` + upstream Draft PR, `THREAT_MODEL.md`, `MEASUREMENTS.md` (`N=5` + 0-clearnet audit), GitHub Release `verification.zip`, 7-section `README.md` (official `/guides/PROJECT-README-TEMPLATE.md` + Rule 4.4 Upstream & AI Disclosure), live Testnet TAZ closed loop & 2:40 demo. *Skills: `security-audit`, `readme-design`, `humanizer`.*
 
 ## 4. Merge & Stop Gates
 
