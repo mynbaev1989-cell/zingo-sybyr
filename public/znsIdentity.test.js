@@ -1096,6 +1096,19 @@ test("R6-03: strict JSON-RPC 2.0 envelope, claimInfo/doctorProbe shape guards, a
   assert.strictEqual(attempts, 1);
 });
 
+test("R6-04: claimInfo rejects an unsynced indexer (synced: false) without quoting availability", async () => {
+  const methods = [];
+  const unsynced = fakeNative({
+    post: (_u, body) => {
+      methods.push(body.method);
+      return rpcOk({ synced: false, synced_height: 100, treasury_address: UA_TEST });
+    },
+  });
+  const res = await make(unsynced).zns.claimInfo("zingosybyr", "1y", UA_TEST, "test", { zecUsdPrice: 600 });
+  assert.deepStrictEqual(res, { ok: false, reason: "network" });
+  assert.deepStrictEqual(methods, ["status"]);
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

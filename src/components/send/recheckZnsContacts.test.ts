@@ -93,4 +93,42 @@ describe("recheckZnsContacts", () => {
     expect(wrongChain.moved).toEqual([]);
     expect(wrongChain.checks[toaddr.id]).toEqual({ kind: "unchecked", alias: "pepe.zec" });
   });
+
+  it("prioritizes the explicitly chosen recipient znsAlias when another saved contact shares the same address", async () => {
+    const shared = "u1sharedaddress00000000000000000000000000000000000";
+    const bobSaved = new AddressBookEntryClass("Bob", shared, MAIN, ZEC_SWAP_CHAIN, "bob.zcash");
+    const alicePayment = row(shared, "alice.zcash");
+    const resolve = jest.fn(async (alias: string) =>
+      alias === "bob.zcash"
+        ? { ok: true as const, address: "u1bobnew0000000000000000000000000000000000000000", route: "nym" as const }
+        : { ok: true as const, address: shared, route: "nym" as const },
+    );
+
+    const result = await recheckZnsContacts([alicePayment], [bobSaved], MAIN, resolve);
+
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledWith("alice.zcash", MAIN);
+    expect(result).toEqual({ checks: {}, moved: [], gone: [] });
+  });
+
+  it("rechecks an unsaved recipient typed via znsAlias instead of skipping it", async () => {
+    const carolPayment = row("u1carolold", "carol.zcash");
+    const resolve = jest.fn(async () => ({
+      ok: true as const,
+      address: "u1carolnew",
+      route: "nym" as const,
+    }));
+
+    const result = await recheckZnsContacts([carolPayment], [pepe], MAIN, resolve);
+
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledWith("carol.zcash", MAIN);
+    expect(result.checks[carolPayment.id]).toEqual({
+      kind: "changed",
+      alias: "carol.zcash",
+      previous: "u1carolold",
+    });
+    expect(result.moved).toEqual([{ id: carolPayment.id, alias: "carol.zcash", address: "u1carolnew" }]);
+    expect(result.gone).toEqual([]);
+  });
 });

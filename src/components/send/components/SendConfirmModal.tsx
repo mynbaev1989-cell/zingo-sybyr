@@ -449,13 +449,21 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   }, [progressStep]);
 
   /** The name a recipient is filed under on this network, or the name it was reached through. */
-  const nameOf = (toaddr: ToAddrClass): string | undefined =>
-    addressBook?.find(
-      (entry: AddressBookEntryClass) =>
-        (!entry.chain || entry.chain === currentChainName) &&
-        (entry.address === toaddr.to ||
-          (!!toaddr.znsAlias && isSameZnsAlias(entry.znsAlias ?? entry.address, toaddr.znsAlias))),
-    )?.label || toaddr.znsAlias;
+  const nameOf = (toaddr: ToAddrClass): string | undefined => {
+    const onChain = (entry: AddressBookEntryClass) => !entry.chain || entry.chain === currentChainName;
+    if (toaddr.znsAlias) {
+      const byAlias = addressBook?.find(
+        (entry: AddressBookEntryClass) =>
+          onChain(entry) && isSameZnsAlias(entry.znsAlias ?? entry.address, toaddr.znsAlias),
+      );
+      if (byAlias) return byAlias.label;
+      const byPlainAddress = addressBook?.find(
+        (entry: AddressBookEntryClass) => onChain(entry) && !entry.znsAlias && entry.address === toaddr.to,
+      );
+      return byPlainAddress?.label || toaddr.znsAlias;
+    }
+    return addressBook?.find((entry: AddressBookEntryClass) => onChain(entry) && entry.address === toaddr.to)?.label;
+  };
 
   const nymOn: boolean = mixnetView.statusKey !== "mixnet.status.off";
   const zec = (amount: number): string => `${Utils.maxPrecisionTrimmed(amount)} ${currency}`;

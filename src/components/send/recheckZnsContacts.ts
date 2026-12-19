@@ -31,18 +31,20 @@ export const znsContactFor = (
   toaddr: ToAddrClass,
   addressBook: AddressBookEntryClass[],
   chain: ServerChainNameEnum,
-): AddressBookEntryClass | undefined =>
-  addressBook.find(
-    (entry) =>
-      entry.chain === chain &&
-      !!entry.znsAlias &&
-      (entry.address === toaddr.to || (!!toaddr.znsAlias && isSameZnsAlias(entry.znsAlias, toaddr.znsAlias))),
-  );
+): AddressBookEntryClass | undefined => {
+  if (toaddr.znsAlias) {
+    return addressBook.find(
+      (entry) => entry.chain === chain && !!entry.znsAlias && isSameZnsAlias(entry.znsAlias, toaddr.znsAlias),
+    );
+  }
+  return addressBook.find((entry) => entry.chain === chain && !!entry.znsAlias && entry.address === toaddr.to);
+};
 
 /**
- * Resolve again, skipping the cache, the name of every recipient that is a
- * contact saved from one, and compare it with the address the contact holds.
- * Each name is asked once, all at the same time, each bounded.
+ * Resolve again, skipping the cache, the name of every recipient that either
+ * was entered as a ZNS alias or is a contact saved from one, and compare it
+ * with the previous address. Each name is asked once, all at the same time,
+ * each bounded.
  */
 export const recheckZnsContacts = async (
   toaddrs: ToAddrClass[],
@@ -52,13 +54,19 @@ export const recheckZnsContacts = async (
     resolveZnsAlias(alias, c, { fresh: true }),
   timeoutMs: number = RECHECK_TIMEOUT_MS,
 ): Promise<ZnsRecheckType> => {
-  const contacts = toaddrs
-    .map((toaddr) => ({ toaddr, contact: znsContactFor(toaddr, addressBook, chain) }))
-    .filter((pair): pair is { toaddr: ToAddrClass; contact: AddressBookEntryClass } => !!pair.contact);
+  const targets = toaddrs
+    .map((toaddr) => {
+      const contact = znsContactFor(toaddr, addressBook, chain);
+      const alias = toaddr.znsAlias || contact?.znsAlias || "";
+      return alias ? { toaddr, contact, alias } : null;
+    })
+    .filter(
+      (pair): pair is { toaddr: ToAddrClass; contact: AddressBookEntryClass | undefined; alias: string } => !!pair,
+    );
 
   const answers = new Map<string, ZnsResolveResult | null>();
   await Promise.all(
-    [...new Set(contacts.map(({ contact }) => contact.znsAlias as string))].map(async (alias) => {
+    [...new Set(targets.map(({ alias }) => alias))].map(async (alias) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<null>((done) => {
         timer = setTimeout(() => done(null), timeoutMs);
@@ -74,12 +82,12 @@ export const recheckZnsContacts = async (
   );
 
   const result: ZnsRecheckType = { checks: {}, moved: [], gone: [] };
-  for (const { toaddr, contact } of contacts) {
-    const alias = contact.znsAlias as string;
+  for (const { toaddr, contact, alias } of targets) {
     const answer = answers.get(alias);
+    const previous = contact ? contact.address : toaddr.to;
     if (answer?.ok && answer.route !== "clearnet" && matchesChain(answer.address, chain)) {
-      if (answer.address !== contact.address) {
-        result.checks[toaddr.id] = { kind: "changed", alias, previous: contact.address };
+      if (answer.address !== previous) {
+        result.checks[toaddr.id] = { kind: "changed", alias, previous };
       }
       if (answer.address !== toaddr.to) result.moved.push({ id: toaddr.id, alias, address: answer.address });
     } else if (answer && !answer.ok && answer.reason === "not-found") {

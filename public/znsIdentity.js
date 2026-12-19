@@ -589,6 +589,7 @@ function createZnsIdentity(deps) {
       // so a custom resolver can neither redirect claim funds nor spoof availability for a taken name.
       const epoch = resolverEpoch;
       const status = await rpc(c, "status", {}, opts, true);
+      if (status.result && status.result.synced === false) return { ok: false, reason: "network" };
       const treasury = status.result && status.result.treasury_address;
       // Always the live treasury, never the SDK's hard-coded registryAddress.
       if (typeof treasury !== "string" || !UA_RE[c].test(treasury)) return { ok: false, reason: "network" };
