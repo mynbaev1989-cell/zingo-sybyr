@@ -553,3 +553,94 @@ fn the_background_wallet_has_not_caught_up_before_it_syncs() {
         "a closed background has no wallet to ask"
     );
 }
+
+// ---- ZNS over Nym (mixnet_post / mixnet_fetch_bytes) ----------------------
+
+/// The URL guard runs before any lock, so a hostile URL is refused even while
+/// a sync or send holds the exclusive guard.
+#[test]
+fn mixnet_guard_refuses_beside_a_held_write_guard() {
+    let _serial = serialized();
+    let _writer = LIGHTCLIENT
+        .write()
+        .expect("no serialized test leaves the lock poisoned");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let post = mixnet_post_string("https://169.254.169.254/".into(), "{}".into(), "application/json".into(), 1000.0);
+        let fetch = mixnet_fetch_bytes_string("https://evil.com/a.svg".into(), 1024.0, 1000.0);
+        let _ = tx.send((post, fetch));
+    });
+    let (post, fetch) = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the URL guard queued behind the client lock");
+    for outcome in [post, fetch] {
+        assert!(
+            matches!(&outcome, Err(ZingolibError::Read(m)) if m.starts_with("UrlRejected")),
+            "{outcome:?}"
+        );
+    }
+}
+
+/// An allowed URL takes only the shared lock, and an offline wallet answers at
+/// once instead of hanging.
+#[test]
+fn mixnet_post_answers_beside_a_held_read_guard() {
+    let _serial = serialized();
+    init_offline_wallet();
+    let outcome = outcome_under_held_read_lock(|| {
+        mixnet_post_string(
+            "https://light.zcash.me/zns-testnet".into(),
+            "{}".into(),
+            "application/json".into(),
+            1000.0,
+        )
+    });
+    assert!(
+        matches!(&outcome, Err(ZingolibError::Read(m)) if m.starts_with("Offline")),
+        "{outcome:?}"
+    );
+    let outcome = outcome_under_held_read_lock(|| {
+        mixnet_fetch_bytes_string("https://zcash.me/a.png".into(), 1024.0, 1000.0)
+    });
+    assert!(
+        matches!(&outcome, Err(ZingolibError::Read(m)) if m.starts_with("Offline")),
+        "{outcome:?}"
+    );
+}
+
+/// The heart of the lock-free bridge: the access is cloned under the client
+/// lock, and by the time the request runs on `RT` nobody holds that lock, so a
+/// writer (sync, send) is never stalled by a 1–2 s Nym round trip. With the
+/// mixnet off the request itself fails closed as `SenderExposed`.
+#[test]
+fn over_mixnet_drops_the_client_lock_before_block_on() {
+    let _serial = serialized();
+    let outcome = over_mixnet(
+        || {
+            let _reader = LIGHTCLIENT
+                .read()
+                .expect("no serialized test leaves the lock poisoned");
+            let _rt = RT.enter();
+            Ok(zl_netutils::NetworkAccess::start(None))
+        },
+        |access| async move {
+            let writer_free = LIGHTCLIENT.try_write().is_ok();
+            let answer = access
+                .post_with_timeout(
+                    "https://light.zcash.me/zns-testnet".parse().unwrap(),
+                    "{}".into(),
+                    "application/json",
+                    std::time::Duration::from_secs(1),
+                )
+                .await
+                .map_err(mixnet_http_error);
+            access.shutdown().await;
+            assert!(writer_free, "a LIGHTCLIENT guard was still held inside RT.block_on");
+            answer.map(|_| String::new())
+        },
+    );
+    assert!(
+        matches!(&outcome, Err(ZingolibError::Read(m)) if m.starts_with("SenderExposed")),
+        "mixnet off must fail closed: {outcome:?}"
+    );
+}

@@ -341,6 +341,7 @@ zip32 = "0.3.0"
 json = "0.12"
 serde_json = "1"
 hex = "0.4"
+base64 = "0.22"
 http = "1"
 tokio = "1"
 

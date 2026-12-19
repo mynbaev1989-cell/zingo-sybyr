@@ -10845,6 +10845,7 @@ dependencies = [
 name = "zingolib-native"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bip0039",
  "cc",
  "hex",

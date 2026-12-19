@@ -164,6 +164,9 @@ fn main(mut cx: ModuleContext) -> NeonResult<()> {
     cx.export_function("get_total_value_to_address", get_total_value_to_address)?;
     cx.export_function("get_total_spends_to_address", get_total_spends_to_address)?;
     cx.export_function("zec_price_over_mixnet", zec_price_over_mixnet)?;
+    cx.export_function("mixnet_post", mixnet_post)?;
+    cx.export_function("mixnet_fetch_bytes", mixnet_fetch_bytes)?;
+    cx.export_function("set_zns_custom_host", set_zns_custom_host)?;
     cx.export_function("network_status", network_status)?;
     cx.export_function("set_mixnet", set_mixnet)?;
     cx.export_function("restart_mixnet", restart_mixnet)?;
@@ -2595,6 +2598,357 @@ fn zec_price_over_mixnet(mut cx: FunctionContext) -> JsResult<JsPromise> {
             })
         })
     })
+}
+
+// ---- ZNS over Nym (Track 1, SYBYR_CONTRACTS §2) ----------------------------
+//
+// Три точки входа только для Electron main (никогда не в preload): mixnet_post,
+// mixnet_fetch_bytes, set_zns_custom_host. Порядок в каждой: URL guard (без
+// локов) → клон NetworkAccess под shared lock → lock отпущен → RT.block_on.
+// Nym-only: при выключенном mixnet zl-netutils отвечает SenderExposed, clearnet
+// fallback здесь нет — opt-in allowClearnet решает только main process.
+
+const MIXNET_POST_HOSTS: [&str; 3] = ["main.zcashnames.com", "light.zcash.me", "zcash.me"];
+const MIXNET_FETCH_SUFFIXES: [&str; 2] = [".zcash.me", ".supabase.co"];
+const MIXNET_URL_MAX_LEN: usize = 2048;
+const MIXNET_FETCH_MAX_BYTES: usize = 1 << 20;
+const MIXNET_TIMEOUT_MS: std::ops::RangeInclusive<f64> = 1.0..=60_000.0;
+
+// Custom ZNS resolver host (bare hostname, validated); `None` = only the built-ins.
+static CUSTOM_ZNS_HOST: Mutex<Option<String>> = Mutex::new(None);
+
+fn zns_reject(why: &str) -> ZingolibError {
+    ZingolibError::Read(format!("UrlRejected: {why}"))
+}
+
+/// A public DNS name we are willing to dial: lowercase ASCII LDH labels, at
+/// least two of them, no IP literal in any spelling, nothing local.
+fn zns_public_hostname(host: &str) -> Result<(), ZingolibError> {
+    if host.is_empty() || host.len() > 253 {
+        return Err(zns_reject("host length"));
+    }
+    if host.parse::<std::net::IpAddr>().is_ok() || host.starts_with('[') {
+        return Err(zns_reject("IP literal host"));
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.len() < 2 {
+        return Err(zns_reject("host is not a public DNS name"));
+    }
+    for label in &labels {
+        let ldh = !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if !ldh {
+            return Err(zns_reject("host has an invalid label"));
+        }
+    }
+    // Числовой TLD не бывает: так ловятся 127.1, 0x7f.0.0.1 и прочие формы IP.
+    let tld = labels[labels.len() - 1];
+    if tld.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(zns_reject("IP literal host"));
+    }
+    if matches!(tld, "localhost" | "local" | "internal" | "arpa") {
+        return Err(zns_reject("local host"));
+    }
+    Ok(())
+}
+
+/// `https://<public host>[:443]/...` with no userinfo; returns the URI and its host.
+fn zns_https_url(url: &str) -> Result<(http::Uri, String), ZingolibError> {
+    if url.len() > MIXNET_URL_MAX_LEN {
+        return Err(zns_reject("URL too long"));
+    }
+    let uri: http::Uri = url.parse().map_err(|_| zns_reject("unparseable URL"))?;
+    if uri.scheme_str() != Some("https") {
+        return Err(zns_reject("scheme must be https"));
+    }
+    let authority = uri.authority().ok_or_else(|| zns_reject("no host"))?;
+    if authority.as_str().contains('@') {
+        return Err(zns_reject("userinfo not allowed"));
+    }
+    if authority.port().is_some_and(|port| port.as_u16() != 443) {
+        return Err(zns_reject("port must be 443"));
+    }
+    // Явный ":" без числа http::Uri пропускает как порт None.
+    if authority.as_str().ends_with(':') {
+        return Err(zns_reject("port must be 443"));
+    }
+    let host = authority.host().to_string();
+    zns_public_hostname(&host)?;
+    Ok((uri, host))
+}
+
+fn mixnet_post_url(url: &str) -> Result<http::Uri, ZingolibError> {
+    let (uri, host) = zns_https_url(url)?;
+    let custom = CUSTOM_ZNS_HOST
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    if MIXNET_POST_HOSTS.contains(&host.as_str()) || custom.as_deref() == Some(host.as_str()) {
+        Ok(uri)
+    } else {
+        Err(zns_reject("host not allowed for mixnet_post"))
+    }
+}
+
+fn mixnet_fetch_url(url: &str) -> Result<http::Uri, ZingolibError> {
+    let (uri, host) = zns_https_url(url)?;
+    // Суффикс с ведущей точкой: "evilzcash.me" не проходит, "a.zcash.me" проходит.
+    if host == "zcash.me" || MIXNET_FETCH_SUFFIXES.iter().any(|suffix| host.ends_with(suffix)) {
+        Ok(uri)
+    } else {
+        Err(zns_reject("host not allowed for mixnet_fetch_bytes"))
+    }
+}
+
+fn mixnet_deadline(timeout_ms: f64) -> Result<std::time::Duration, ZingolibError> {
+    if !MIXNET_TIMEOUT_MS.contains(&timeout_ms) {
+        return Err(zns_reject("timeout_ms out of range 1..=60000"));
+    }
+    Ok(std::time::Duration::from_millis(timeout_ms as u64))
+}
+
+/// `None` clears it. Takes a bare hostname, not a URL.
+fn set_zns_custom_host_string(host: Option<String>) -> Result<(), ZingolibError> {
+    let host = match host {
+        Some(host) => {
+            zns_public_hostname(&host)?;
+            Some(host)
+        }
+        None => None,
+    };
+    *CUSTOM_ZNS_HOST
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = host;
+    Ok(())
+}
+
+fn mixnet_http_error(e: zl_netutils::uplink::HttpGetError) -> ZingolibError {
+    use zl_netutils::uplink::HttpGetError;
+    // Стабильный префикс, по нему main отличает fail-closed от сетевых сбоев.
+    let code = match e {
+        HttpGetError::SenderExposed => "SenderExposed",
+        HttpGetError::NotHttps => "NotHttps",
+        HttpGetError::Deadline(_) => "Deadline",
+        HttpGetError::Redirect(_) => "Redirect",
+        HttpGetError::RequestTooLarge(_) | HttpGetError::BodyTooLarge(_) => "BodyTooLarge",
+        _ => "Fetch",
+    };
+    ZingolibError::Read(format!("{code}: {e}"))
+}
+
+/// The open wallet's network access, cloned under the shared lock. The guard is
+/// gone by the time this returns, so a caller can block on the network.
+fn mixnet_access() -> Result<zl_netutils::NetworkAccess, ZingolibError> {
+    with_initialized_lightclient_read(|lightclient| {
+        lightclient
+            .network_access()
+            .ok_or_else(|| ZingolibError::Read("Offline: no network access".to_string()))
+    })
+}
+
+/// Runs `work` on a clone of the access with no `LIGHTCLIENT` guard held.
+/// `access` is a parameter so the lock-discipline test can pin this order.
+fn over_mixnet<T, A, W, Fut>(access: A, work: W) -> Result<T, ZingolibError>
+where
+    A: FnOnce() -> Result<zl_netutils::NetworkAccess, ZingolibError>,
+    W: FnOnce(zl_netutils::NetworkAccess) -> Fut,
+    Fut: std::future::Future<Output = Result<T, ZingolibError>>,
+{
+    let access = access()?;
+    RT.block_on(work(access))
+}
+
+fn mixnet_post_string(
+    url: String,
+    body: String,
+    content_type: String,
+    timeout_ms: f64,
+) -> Result<String, ZingolibError> {
+    let uri = mixnet_post_url(&url)?;
+    let deadline = mixnet_deadline(timeout_ms)?;
+    over_mixnet(mixnet_access, move |access| async move {
+        let started = std::time::Instant::now();
+        let response = access
+            .post_with_timeout(uri, body.into(), &content_type, deadline)
+            .await
+            .map_err(mixnet_http_error)?;
+        Ok(serde_json::json!({
+            "status": response.status.as_u16(),
+            "body": String::from_utf8_lossy(&response.body),
+            "rtt_ms": started.elapsed().as_millis() as u64,
+        })
+        .to_string())
+    })
+}
+
+fn mixnet_fetch_bytes_string(url: String, max_bytes: f64, timeout_ms: f64) -> Result<String, ZingolibError> {
+    use base64::Engine as _;
+    let uri = mixnet_fetch_url(&url)?;
+    if !(1.0..=MIXNET_FETCH_MAX_BYTES as f64).contains(&max_bytes) {
+        return Err(zns_reject("max_bytes out of range 1..=1048576"));
+    }
+    let deadline = mixnet_deadline(timeout_ms)?;
+    over_mixnet(mixnet_access, move |access| async move {
+        let started = std::time::Instant::now();
+        let response = access
+            .get_with_timeout(uri, deadline, max_bytes as usize)
+            .await
+            .map_err(mixnet_http_error)?;
+        Ok(serde_json::json!({
+            "status": response.status.as_u16(),
+            "content_type": response.content_type,
+            "body_base64": base64::engine::general_purpose::STANDARD.encode(&response.body),
+            "rtt_ms": started.elapsed().as_millis() as u64,
+        })
+        .to_string())
+    })
+}
+
+fn mixnet_post(mut cx: FunctionContext) -> JsResult<JsPromise> {
+    let url = cx.argument::<JsString>(0)?.value(&mut cx);
+    let body = cx.argument::<JsString>(1)?.value(&mut cx);
+    let content_type = cx.argument::<JsString>(2)?.value(&mut cx);
+    let timeout_ms = cx.argument::<JsNumber>(3)?.value(&mut cx);
+    spawn_promise(&mut cx, move || {
+        with_panic_guard(move || mixnet_post_string(url, body, content_type, timeout_ms))
+    })
+}
+
+fn mixnet_fetch_bytes(mut cx: FunctionContext) -> JsResult<JsPromise> {
+    let url = cx.argument::<JsString>(0)?.value(&mut cx);
+    let max_bytes = cx.argument::<JsNumber>(1)?.value(&mut cx);
+    let timeout_ms = cx.argument::<JsNumber>(2)?.value(&mut cx);
+    spawn_promise(&mut cx, move || {
+        with_panic_guard(move || mixnet_fetch_bytes_string(url, max_bytes, timeout_ms))
+    })
+}
+
+// Синхронно: только проверка строки и запись в Mutex, сети нет.
+fn set_zns_custom_host(mut cx: FunctionContext) -> JsResult<JsUndefined> {
+    let host = match cx.argument_opt(0) {
+        Some(value) if !value.is_a::<JsNull, _>(&mut cx) && !value.is_a::<JsUndefined, _>(&mut cx) => {
+            Some(value.downcast_or_throw::<JsString, _>(&mut cx)?.value(&mut cx))
+        }
+        _ => None,
+    };
+    match set_zns_custom_host_string(host) {
+        Ok(()) => Ok(cx.undefined()),
+        Err(e) => cx.throw_error(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod zns_guard_tests {
+    use super::*;
+
+    fn rejected<T: std::fmt::Debug>(r: Result<T, ZingolibError>) -> bool {
+        matches!(r, Err(ZingolibError::Read(ref m)) if m.starts_with("UrlRejected"))
+    }
+
+    #[test]
+    fn post_allows_exactly_the_zns_hosts() {
+        for ok in [
+            "https://main.zcashnames.com",
+            "https://main.zcashnames.com/",
+            "https://light.zcash.me/zns-mainnet",
+            "https://light.zcash.me:443/zns-testnet",
+            "https://zcash.me/api",
+        ] {
+            assert!(mixnet_post_url(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "http://main.zcashnames.com/",
+            "https://main.zcashnames.com:8443/",
+            "https://main.zcashnames.com:/",
+            "https://user@main.zcashnames.com/",
+            "https://main.zcashnames.com@evil.com/",
+            "https://evil.com/",
+            "https://x.main.zcashnames.com/",
+            "https://main.zcashnames.com.evil.com/",
+            "https://evilzcash.me/",
+            "https://avatars.zcash.me/",
+            "https://MAIN.zcashnames.com/",
+            "https://main.zcashnames.com./",
+            "https://127.0.0.1/",
+            "https://[::1]/",
+            "https://localhost/",
+            "ftp://zcash.me/",
+            "zcash.me",
+            "",
+        ] {
+            assert!(rejected(mixnet_post_url(bad)), "{bad}");
+        }
+    }
+
+    #[test]
+    fn fetch_allows_zcash_me_and_supabase_subdomains_only() {
+        for ok in [
+            "https://zcash.me/a.png",
+            "https://cdn.zcash.me/a.png",
+            "https://fpwrazvgrmatlajjzdiq.supabase.co/storage/v1/object/public/a.webp",
+        ] {
+            assert!(mixnet_fetch_url(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "https://supabase.co/a.png",
+            "https://evilzcash.me/a.png",
+            "https://zcash.me.evil.com/a.png",
+            "https://x.supabase.co.evil.com/",
+            "https://main.zcashnames.com/",
+            "https://x.supabase.co:444/",
+            "http://zcash.me/a.png",
+            "https://a:b@zcash.me/a.png",
+        ] {
+            assert!(rejected(mixnet_fetch_url(bad)), "{bad}");
+        }
+    }
+
+    #[test]
+    fn hostnames_reject_ip_literals_and_local_names() {
+        for bad in [
+            "127.0.0.1", "127.1", "0x7f.0.0.1", "2130706433", "10.0.0.1", "::1", "[::1]",
+            "localhost", "a.localhost", "printer.local", "db.internal", "1.0.0.127.in-addr.arpa",
+            "single", "a..b", "-a.com", "a-.com", "a_b.com", "Ab.com", "a.com:443", "a.com/x",
+            "user@a.com", "",
+        ] {
+            assert!(rejected(zns_public_hostname(bad)), "{bad}");
+        }
+        for ok in ["zns.example.org", "my-resolver.example.com", "x1.io"] {
+            assert!(zns_public_hostname(ok).is_ok(), "{ok}");
+        }
+    }
+
+    // Единственный тест, трогающий CUSTOM_ZNS_HOST, чтобы параллельные тесты не гонялись.
+    #[test]
+    fn custom_host_is_validated_stored_and_cleared() {
+        let url = "https://zns.example.org/rpc";
+        assert!(rejected(mixnet_post_url(url)));
+        assert!(rejected(set_zns_custom_host_string(Some("127.0.0.1".into()))));
+        assert!(rejected(set_zns_custom_host_string(Some("https://zns.example.org".into()))));
+        assert!(rejected(mixnet_post_url(url)));
+        set_zns_custom_host_string(Some("zns.example.org".into())).unwrap();
+        assert!(mixnet_post_url(url).is_ok());
+        assert!(rejected(mixnet_post_url("https://zns.example.org:8443/rpc")));
+        assert!(rejected(mixnet_fetch_url(url)), "custom host is for POST only");
+        set_zns_custom_host_string(None).unwrap();
+        assert!(rejected(mixnet_post_url(url)));
+    }
+
+    #[test]
+    fn limits_are_checked_before_the_network() {
+        assert!(rejected(mixnet_deadline(0.0)));
+        assert!(rejected(mixnet_deadline(f64::NAN)));
+        assert!(rejected(mixnet_deadline(60_001.0)));
+        assert!(mixnet_deadline(15_000.0).is_ok());
+        let url = "https://zcash.me/a.png".to_string();
+        assert!(rejected(mixnet_fetch_bytes_string(url.clone(), 0.0, 1000.0)));
+        assert!(rejected(mixnet_fetch_bytes_string(url, 2_000_000.0, 1000.0)));
+        let long = format!("https://zcash.me/{}", "a".repeat(MIXNET_URL_MAX_LEN));
+        assert!(rejected(mixnet_post_url(&long)));
+    }
 }
 
 /// The Nym setting a new wallet session starts with.
