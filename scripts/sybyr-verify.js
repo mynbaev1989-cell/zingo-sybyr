@@ -144,7 +144,7 @@ try {
     "node",
     [
       "scripts/test.js",
-      "tokens|zns|NameResult|ZnsProfile|SendConfirm|Addressbook|recheckZns|MixnetDoctor|ClaimZns|VerifyAddress",
+      "tokens|zns|NameResult|ZnsProfile|SendConfirm|Addressbook|recheckZns|refreshZns|getSendManyJSON|DashboardExtras|znsReverse|History|TransferDrawer|Messages|Receive|VerifyAddress|MixnetDoctor|ClaimZns",
       "--watchAll=false",
     ],
     { CI: "true" },
