@@ -691,7 +691,11 @@ describe("SendConfirmModal review", () => {
       const id = props.sendPageState.toaddrs[0].id;
       render(<SendConfirmModal {...props} znsChecks={{ [id]: { kind: "unchecked", alias: "pepe.zec" } }} />);
       expect(screen.getByText(/Could not check pepe\.zec right now/)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Confirm & send/ })).toBeInTheDocument();
+      const sendBtn = screen.getByRole("button", { name: /Confirm & send/ });
+      expect(sendBtn).toBeInTheDocument();
+      expect(sendBtn).toBeDisabled();
+      fireEvent.click(screen.getByRole("checkbox", { name: /could not be rechecked/i }));
+      expect(sendBtn).not.toBeDisabled();
     });
 
     it("Tests that a name nobody holds any more offers no send", () => {

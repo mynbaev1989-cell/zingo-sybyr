@@ -155,6 +155,9 @@ describe("zns utility", () => {
       ipcRenderer.invoke.mockResolvedValue(answer);
       expect(await lookupZcashMeProfile("Alice.zcash", ServerChainNameEnum.mainChainName, { znsAddress: "u1alice" }))
         .toEqual(answer);
+      expect(await lookupZcashMeProfile("Alice.zcash", ServerChainNameEnum.mainChainName, { znsAddress: "u1alice" }))
+        .toEqual({ ...answer, route: "cache", rttMs: 0 });
+      expect(ipcRenderer.invoke).toHaveBeenCalledTimes(1);
       expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:profile", "alice", ServerChainNameEnum.mainChainName, {
         znsAddress: "u1alice",
       });

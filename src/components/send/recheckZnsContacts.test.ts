@@ -142,4 +142,32 @@ describe("recheckZnsContacts", () => {
     expect(result.checks[upperRow.id]).toEqual({ kind: "changed", alias: "pepe.zec", previous: "u1old" });
     expect(result.moved).toEqual([{ id: upperRow.id, alias: "pepe.zec", address: "u1new" }]);
   });
+
+  it("applies jitter between distinct ZNS aliases in multi-recipient batches and zero jitter for a single alias", async () => {
+    const delays: number[] = [];
+    const sleep = jest.fn(async (ms: number) => {
+      delays.push(ms);
+    });
+    const jitterMs = jest.fn(() => 250);
+    const seen: string[] = [];
+    const resolve = jest.fn(async (alias: string) => {
+      seen.push(alias);
+      return { ok: true as const, address: `u1${alias.split(".")[0]}`, route: "nym" as const };
+    });
+
+    await recheckZnsContacts([row("u1pepe", "pepe.zec")], [], MAIN, resolve, 8000, { jitterMs, sleep });
+    expect(sleep).not.toHaveBeenCalled();
+
+    seen.length = 0;
+    await recheckZnsContacts(
+      [row("u1alice", "alice.zcash"), row("u1bob", "bob.zcash"), row("u1carol", "carol.zcash")],
+      [],
+      MAIN,
+      resolve,
+      8000,
+      { jitterMs, sleep },
+    );
+    expect(seen.sort()).toEqual(["alice.zcash", "bob.zcash", "carol.zcash"]);
+    expect(delays).toEqual([250, 250]);
+  });
 });

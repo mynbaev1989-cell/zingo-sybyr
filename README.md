@@ -32,7 +32,7 @@ After installing dependencies with `yarn setup`:
 yarn sybyr:verify
 ```
 
-Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, offline sample consistency checks, preload boundary verification, a 28-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **45** Electron main security tests, and **33** Jest suites (**591** tests, including `src/theme/tokens.test.ts`, `src/utils/spoofShield.test.ts`, and `ToAddrBox.test.tsx`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. The default command excludes native and live checks. Add `--e2e` for offline native checks or `--live` for both. Each requires SES and a matching `src/native.node` addon.
+Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, offline sample consistency checks, preload boundary verification, a 28-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **46** Electron main security tests, and **33** Jest suites (**595** tests, including `src/theme/tokens.test.ts`, `src/utils/spoofShield.test.ts`, and `ToAddrBox.test.tsx`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. The default command excludes native and live checks. Add `--e2e` for offline native checks or `--live` for both. Each requires SES and a matching `src/native.node` addon.
 
 ### Key engineering artifacts
 
@@ -42,7 +42,7 @@ Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic 
 | [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | Controls and test coverage for A1 to A6 (SSRF, silent clearnet downgrade, address mismatch, SVG avatar XSS, traffic analysis) |
 | [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md) & [`measurements-raw.json`](docs/measurements-raw.json) | Direct HTTPS summary and five recorded attempts per Nym operation. The injected fallback counter stayed at zero. |
 | [`docs/SYBYR_CONTRACTS.md`](docs/SYBYR_CONTRACTS.md) | Frozen Rust, Neon, IPC, and UI contracts |
-| [`docs/UPSTREAM_PR_PLAN.md`](docs/UPSTREAM_PR_PLAN.md) | 4 independent upstream PRs for `zingolib` and `zingo-pc`, plus SDK fixes for `zcashname-sdk` |
+| [`docs/UPSTREAM_PR_PLAN.md`](docs/UPSTREAM_PR_PLAN.md) | 4 proposed upstream PRs (with explicit merge order) for `zingolib` and `zingo-pc`, plus SDK fixes for `zcashname-sdk` |
 | [`docs/ZCASHNAME_SDK_ADVISORY.md`](docs/ZCASHNAME_SDK_ADVISORY.md) | Reproducible security advisory (`ZNS-01` to `ZNS-07`), offline Node PoC, and proposed patch for `zcashname-sdk@0.12.0` |
 | **Upstream diffs** | [`zingolabs/zingo-pc:70630d68...dev`](https://github.com/zingolabs/zingo-pc/compare/70630d68...mynbaev1989-cell:zingo-sybyr:dev) · [`zingolabs/zingolib:c50a0bdf...feat/mixnet-post`](https://github.com/zingolabs/zingolib/compare/c50a0bdf1c393eca7a7b9431d723c273582206e2...mynbaev1989-cell:zingolib:feat/mixnet-post) |
 
@@ -112,7 +112,7 @@ In upstream Zingo PC (`70630d68`), the embedded mixnet from PR #531 handled broa
 2. **Recipient verification and 3-layer Sybyr Spoof Shield (Send and QuickSend):** Fetches `zcash.me/api/lookup/<name>` and recipient avatars (`*.supabase.co` / `*.zcash.me`) inside Rust over Nym (`PNG`/`JPEG`/`WebP` magic-byte checked `<= 256 KiB`, SVG rejected, `F-05`). Blocks Cyrillic, Greek, Bidi-isolate, and invisible-character spoofs (`zеchariah.zcash`, `\uFEFFalice.zcash`) locally before IPC, validates strict Merkle proof shapes (`F-08`), locks `SendConfirmModal` on ZNS vs Zcash.me address mismatches (`Attack A3`), and runs local zero-network HRP-aware 5+5 address-poisoning detection plus prior-payment history (`src/utils/spoofShield.ts`). ZNS remains the payment address source of truth.
 3. **Private reverse lookup, History search, Dashboard display, Discreet Mode, and opt-in shielded Reply-To:** Opening History, Dashboard, or Messages starts no ZNS queries. Clicking **Resolve names via Nym** queries only external `sent` Unified Addresses (excluding wallet-owned UAs checked locally via `check_my_address` and all transparent `t`-addresses) in shuffled order with `150` to `450 ms` random jitter (`Attack A5`), enables searching History by resolved `.zcash` names, displays already-resolved names in Dashboard `RecentTransfers` with zero passive lookups, and masks resolved ZNS rows while Discreet Mode is active. `SendConfirmModal` offers opt-in `sybyr:<name>` Reply-To memos (disabled on `ZNS:` protocol memos and transparent/Deshielded outputs) with on-demand Nym verification in Messages.
 4. **One-tap ZNS Address Book refresh:** Re-checks saved `.zcash`/`.zec` contacts over Nym with shuffle + jitter, rejects cross-chain or clearnet answers, and shows a reviewable diff modal before saving changes.
-5. **In-app `.zcash` name registration and wallet rename (`zns-mint`):** Queries live availability, built-in `treasury_address` (never overridable by a custom resolver), and `+2%` buffered ZEC pricing over Nym, blocks duplicate in-flight claims, builds the shielded `ZNS:claim:<term>:<name>:<ua>` payment (`<= 512` UTF-8 bytes), verifies on-chain registration after confirmation, and optionally runs native `renameWallet`.
+5. **In-app `.zcash` name registration and wallet rename (`zns-mint`):** Queries live availability, built-in `treasury_address` (never overridable by a custom resolver), and `+2%` buffered ZEC pricing over Nym, blocks duplicate in-flight or recently confirmed claims, builds the shielded `ZNS:claim:<term>:<name>:<ua>` payment (`<= 511` UTF-8 bytes), checks the confirmed payment and resolves the registered address again via built-in ZNS endpoints, and optionally runs native `renameWallet`.
 6. **Mixnet Doctor ZNS probe and custom resolver:** Adds a live ZNS JSON-RPC `POST` probe inside `MixnetDoctor` (showing latency, synced height, and registry viewing key) plus an HTTPS Custom ZNS Resolver routed over Nym with safe rollback on storage errors.
 
 ---
@@ -157,6 +157,8 @@ In upstream Zingo PC (`70630d68`), the embedded mixnet from PR #531 handled broa
 ```bash
 git clone -b dev https://github.com/mynbaev1989-cell/zingo-sybyr.git
 cd zingo-sybyr
+# Optional: pin to the exact submission commit SHA
+# git checkout <submission-sha>
 yarn setup
 ```
 
@@ -215,14 +217,14 @@ node scripts/sybyr-e2e.js --live
 # Five attempts per operation via Nym. New data goes to dist-verify/measurements-raw.json.
 node scripts/sybyr-bench.js --nym
 
-# Full repository Jest suite (183 suites, 2,262 tests; includes URI tests that load src/native.node)
+# Full repository Jest suite (183 suites, 2,266 tests; includes URI tests that load src/native.node)
 node scripts/test.js --watchAll=false
 
 # Rust URL guard & lock-discipline tests (--test-threads=1 on Windows)
 cargo test --release --manifest-path native/Cargo.toml zns_guard_tests -- --test-threads=1
 cargo test --release --manifest-path native/Cargo.toml mixnet -- --test-threads=1
 
-# Package reproducible release bundle + SHA-256 checksum
+# Package verification bundle + SHA-256 checksum
 node scripts/pack-verification.js
 ```
 
@@ -244,5 +246,6 @@ Every push to `dev` runs both `.github/workflows/sybyr-ci.yml` and upstream `.gi
 ### Upstream attribution and AI disclosure (ZBW rules 4.4 and 4.6)
 
 * **Upstream code and licenses:** Zingo Sybyr is forked from [`zingolabs/zingo-pc`](https://github.com/zingolabs/zingo-pc) (MIT License, base `dev` `70630d68`) and [`zingolabs/zingolib`](https://github.com/zingolabs/zingolib) (MIT License, base `c50a0bdf1c393eca7a7b9431d723c273582206e2`), reusing `zcashname-sdk`, `ses`, and `LavaMoat` with **0 added npm dependencies** and **0 modifications to `lavamoat/webpack/policy.json`**.
-* **Team-authored work:** All Sybyr components (Rust `NetworkAccess::post_with_timeout` and `get_with_timeout`, `zl-netutils::dns` IPv4-first failover fix, Neon `mixnet_post` / `mixnet_fetch_bytes` / `set_zns_custom_host`, `public/znsIdentity.js` + 45 security tests, `ZnsProfileCard` + Sybyr Spoof Shield, `SendConfirmModal` mismatch lock and opt-in Reply-To, 1-tap Address Book refresh, `znsReverse.ts` + History/Messages/Receive/VerifyAddress/MixnetDoctor/ClaimZns integration, deterministic vectors, `sybyr:verify`, `sybyr-e2e.js`, CI, and documentation) were produced by our 4-person team during Zcash Build Weekend Kazakhstan.
+* **Work completed before Build Weekend:** Before the official start, we prepared the architecture contracts (`docs/SYBYR_CONTRACTS.md`), team workflow (`AGENTS.md`), verification plan, and upstream baseline inspection (`zingolabs/zingo-pc` `70630d68`, `zingolabs/zingolib` `c50a0bdf`).
+* **Work completed during Build Weekend:** During Zcash Build Weekend Kazakhstan, our 4-person team implemented and integrated the Rust Nym 4.0 transport extensions (`NetworkAccess::post_with_timeout`, `get_with_timeout`, `zl-netutils::dns` IPv4-first failover), Neon lock-free bridge (`mixnet_post`, `mixnet_fetch_bytes`, `set_zns_custom_host`), `public/znsIdentity.js` + security tests, `ZnsProfileCard` + 3-layer Sybyr Spoof Shield, `SendConfirmModal` mismatch/unchecked locks and opt-in Reply-To, 1-tap Address Book refresh, `znsReverse.ts` + History/Dashboard/Messages/Receive/VerifyAddress/MixnetDoctor/ClaimZns integration, deterministic vectors, `sybyr:verify`, `sybyr-e2e.js`, CI, live Testnet transactions, read-only Mainnet checks, and supporting documentation.
 * **AI tool usage disclosure:** AI coding assistants (Gemini via Antigravity, Claude Opus 5.5, and ChatGPT Astra 6.3) generated and revised substantial portions of the Rust, Electron, React, automated tests, and documentation under team-defined interface contracts (`AGENTS.md`, `docs/SYBYR_CONTRACTS.md`). Team members defined the architecture, selected the implementation approach, integrated the tracks, ran the documented automated checks and live Testnet/Mainnet flows, and reviewed the resulting diffs. Verification scope and remaining limitations are documented in `docs/MEASUREMENTS.md`.

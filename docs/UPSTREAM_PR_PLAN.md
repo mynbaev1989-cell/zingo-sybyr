@@ -1,6 +1,6 @@
 # Zingo Sybyr: Upstream PR Plan
 
-Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingolib`, `zingolabs/zingo-pc`, and `zcashname-sdk` as small, independent pull requests with zero new npm dependencies and zero `lavamoat/webpack/policy.json` changes.
+Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingolib`, `zingolabs/zingo-pc`, and `zcashname-sdk` as small pull requests with an explicit merge order (PR 1 → PR 2 → PR 3 / PR 4), zero new npm dependencies, and zero `lavamoat/webpack/policy.json` changes.
 
 ## PR 1: `zingolabs/zingolib` — Nym `POST`/binary fetch and Windows IPv6 DNS failover
 
@@ -19,7 +19,7 @@ Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingo
   * Add `mixnet_post`, `mixnet_fetch_bytes`, and `set_zns_custom_host` in `native/src/lib.rs` with Rust-enforced HTTPS:443 allowlist (rejecting IP literals, hex-IPv4, trailing dots, and local TLDs) and lock-free `over_mixnet` execution.
   * Replace clearnet `zns:resolve` in `public/electron.js` with `public/znsIdentity.js` (`7` typed IPC channels, fail closed when Nym is off, bounded RAM cache, automatic failover between `main.zcashnames.com` and `light.zcash.me/zns-mainnet`, strict `defaultVerifyProof` validation).
   * Keep `public/preload.js` free of raw Nym methods (`Attack A1`).
-* **Verification:** `cargo test --manifest-path native/Cargo.toml zns_guard_tests`, `node public/znsIdentity.test.js` (`45/45`), `node scripts/sybyr-e2e.js --live`.
+* **Verification:** `cargo test --manifest-path native/Cargo.toml zns_guard_tests`, `node public/znsIdentity.test.js` (`46/46`), `node scripts/sybyr-e2e.js --live`.
 
 ## PR 3: `zingolabs/zingo-pc` — Zcash.me verification over Nym, Spoof Shield, and 1-tap refresh
 
@@ -38,11 +38,11 @@ Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingo
   * On-demand reverse lookup in History and Messages (`znsReverse.ts`) querying only external `sent` Unified Addresses with shuffle + `150–450 ms` jitter (`0` passive calls on open).
   * Opt-in `sybyr:<name>` shielded memo Reply-To in `SendConfirmModal` (disabled for `ZNS:*` protocol memos and transparent/Deshielded outputs) with explicit Nym verification in Messages.
   * Live ZNS JSON-RPC `POST` health probe and custom HTTPS resolver controls in `MixnetDoctor`.
-  * In-app `.zcash` registration (`ClaimZnsModal`) against live built-in `treasury_address`, on-chain verification, and native `renameWallet`.
+  * In-app `.zcash` registration (`ClaimZnsModal`) against live built-in `treasury_address`, checking the confirmed payment and re-resolving the registered address via built-in ZNS endpoints, and native `renameWallet`.
 
 ## Upstream Report: `zcashname-sdk` and ZNS indexers
 
 * **Findings:** `F-04`, `F-08`
 * **Recommended upstream fixes:**
-  1. Apply the full patch in [`docs/ZCASHNAME_SDK_ADVISORY.md`](ZCASHNAME_SDK_ADVISORY.md) (`ZNS-01`–`ZNS-07`): bind `verifyProof()` to the queried name, reject out-of-bounds `proof.index` (`index >> path.length !== 0`), enforce strict 64-char hex on `root`/`path`, decode UAs with `bech32m.decode(address, 1023)`, and catch invalid base64 in `verifyEd25519`.
+  1. Apply the six proposed fixes (`ZNS-01`–`ZNS-05`, `ZNS-07`) and address the open protocol issue (`ZNS-06`) in [`docs/ZCASHNAME_SDK_ADVISORY.md`](ZCASHNAME_SDK_ADVISORY.md): bind `verifyProof()` to the queried name, reject out-of-bounds `proof.index` (`index >> path.length !== 0`), enforce strict 64-char hex on `root`/`path`, decode UAs with `bech32m.decode(address, 1023)`, and catch invalid base64 in `verifyEd25519`.
   2. Include Merkle `proof` objects in live `main.zcashnames.com` and `light.zcash.me` responses when `with_proof: true` is requested so wallets that cross-check `proof.root` across independent indexers (or an on-chain root commitment) can verify registrations without trusting a single indexer.

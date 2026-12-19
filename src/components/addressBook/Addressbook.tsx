@@ -5,7 +5,7 @@ import { AddressBookEntryClass, AddressKindEnum, ServerChainNameEnum, ZEC_SWAP_C
 import Utils from "../../utils/utils";
 import { ContextApp } from "../../context/ContextAppState";
 import { useI18n } from "../../i18n/i18n";
-import { isSameZnsAlias, isZnsAlias, resolveZnsAlias } from "../../utils/zns";
+import { getZnsCacheGeneration, isSameZnsAlias, isZnsAlias, resolveZnsAlias } from "../../utils/zns";
 import { canonicalZcashAddress } from "../../utils/spoofShield";
 import { refreshZnsContacts, type ZnsContactRefreshResult } from "./refreshZnsContacts";
 import {
@@ -455,12 +455,13 @@ const AddressBook: React.FC<AddressBookProps> = ({
 
   const refreshContacts = async () => {
     const gen = ++refreshGenRef.current;
+    const startCacheGen = getZnsCacheGeneration();
     setRefreshingZns(true);
     try {
       const result = await refreshZnsContacts(refreshableZnsContacts, currentChain, {
-        cancelled: () => refreshGenRef.current !== gen,
+        cancelled: () => refreshGenRef.current !== gen || getZnsCacheGeneration() !== startCacheGen,
       });
-      if (refreshGenRef.current !== gen) return;
+      if (refreshGenRef.current !== gen || getZnsCacheGeneration() !== startCacheGen) return;
       setZnsRefreshReview(result);
     } finally {
       if (refreshGenRef.current === gen) setRefreshingZns(false);

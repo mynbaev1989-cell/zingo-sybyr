@@ -15,7 +15,7 @@
 
   <!-- Header -->
   <text x="28" y="38" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="600">Zingo Sybyr · Privacy-First ZNS Identity Architecture</text>
-  <text x="28" y="58" fill="#8B949E" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">In-process Nym 4.0 mixnet transport, strict trust boundaries, and zero clearnet metadata leaks</text>
+  <text x="28" y="58" fill="#8B949E" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">In-process Nym 4.0 mixnet transport, strict trust boundaries, and no automatic clearnet fallback for ZNS lookups</text>
   <rect x="708" y="20" width="224" height="28" rx="6" fill="#132A1C" stroke="#2EA043" stroke-width="1" />
   <circle cx="724" cy="34" r="4" fill="#3FB950" />
   <text x="736" y="38" fill="#7EE787" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600">Nym 4.0 · Fail-Closed Default</text>

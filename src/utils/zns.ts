@@ -210,7 +210,9 @@ export async function lookupZcashMeProfile(
 
   const key = `${chain}:${bare}:${znsAddress ?? ""}`;
   const cached = profileCache.get(key);
-  if (!fresh && cached && cached.expiresAt > Date.now()) return cached.result;
+  if (!fresh && cached && cached.expiresAt > Date.now()) {
+    return { ...cached.result, route: "cache", rttMs: 0 };
+  }
 
   const generation = cacheGeneration;
   try {
@@ -230,6 +232,11 @@ export function clearZnsRendererCache(): void {
   cacheGeneration += 1;
   cache.clear();
   profileCache.clear();
+}
+
+/** Monotonic generation bumped on every resolver/cache reset (used to cancel stale refreshes). */
+export function getZnsCacheGeneration(): number {
+  return cacheGeneration;
 }
 
 export function _clearZnsProfileCacheForTests(): void {

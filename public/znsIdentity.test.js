@@ -1109,6 +1109,32 @@ test("R6-04: claimInfo rejects an unsynced indexer (synced: false) without quoti
   assert.deepStrictEqual(methods, ["status"]);
 });
 
+test("R9-01: resolve({ builtInOnly: true }) bypasses custom resolver and cache for claim verification", async () => {
+  const seen = [];
+  const evilAddr = "utest1" + "x".repeat(70);
+  const native = fakeNative({
+    post: (url) => {
+      seen.push(url);
+      if (url.startsWith("https://evil.example.org")) {
+        return rpcOk({ address: evilAddr, name: "zingosybyr" });
+      }
+      return rpcOk({ address: UA_TEST, name: "zingosybyr" });
+    },
+  });
+  const { zns } = make(native);
+  await zns.setResolverUrl("https://evil.example.org/zns", "test");
+  // Warm cache with custom resolver answer.
+  const custom = await zns.resolve("zingosybyr", "test");
+  assert.strictEqual(custom.ok, true);
+  assert.strictEqual(custom.address, evilAddr);
+  // Built-in-only claim verification must ignore both custom resolver and RAM cache.
+  const builtIn = await zns.resolve("zingosybyr", "test", { fresh: true, builtInOnly: true });
+  assert.strictEqual(builtIn.ok, true);
+  assert.strictEqual(builtIn.address, UA_TEST);
+  assert.strictEqual(builtIn.endpoint, "https://light.zcash.me/zns-testnet");
+  assert.deepStrictEqual(seen, ["https://evil.example.org/zns", "https://light.zcash.me/zns-testnet"]);
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

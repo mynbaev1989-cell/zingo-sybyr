@@ -113,6 +113,14 @@ export function useMixnetDoctor(): MixnetDoctorHandle {
 
   const diagGenRef = useRef<number>(0);
 
+  useEffect(() => {
+    diagGenRef.current += 1;
+    setRunning(false);
+    setDirect(NOT_RUN);
+    setDirectIndicator("");
+    setProbe(null);
+  }, [currentWallet?.id, serverUri, chainName]);
+
   // The direct probe leaves from the real IP, so it waits for the button.
   const runDiagnostics = async () => {
     if (running) return;

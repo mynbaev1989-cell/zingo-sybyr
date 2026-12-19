@@ -20,6 +20,10 @@
   gap: var(--space-8);
 }
 
+.cardHeader {
+  flex-wrap: wrap;
+}
+
 .identity {
   justify-content: flex-start;
   min-width: 0;
@@ -33,9 +37,8 @@
 
 .identityText strong,
 .handle {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .cardHeader > strong {

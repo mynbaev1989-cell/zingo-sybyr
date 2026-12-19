@@ -34,14 +34,19 @@ export class PrivateNameError extends Error {
   }
 }
 
-export async function resolvePrivateName(name: string, chain: string) {
+export async function resolvePrivateName(
+  name: string,
+  chain: string,
+  { builtInOnly = false }: { builtInOnly?: boolean } = {},
+) {
   if (!validZnsName(name) || (chain !== "main" && chain !== "test")) {
     throw new PrivateNameError("Invalid Zcash name or network", "invalid-name");
   }
   // В старом клиенте zns:resolve работает напрямую. Проверяем поддержку нового IPC без передачи имени.
   const config = await ipcRenderer.invoke("zns:getResolverConfig", chain);
   if (config?.chain !== chain) throw new PrivateNameError("Private resolver unavailable", "mixnet-unavailable");
-  const result: Resolution = await ipcRenderer.invoke("zns:resolve", name, chain, { fresh: true });
+  const resolveOpts = builtInOnly ? { fresh: true, builtInOnly: true } : { fresh: true };
+  const result: Resolution = await ipcRenderer.invoke("zns:resolve", name, chain, resolveOpts);
   if (!result.ok) {
     const msg =
       result.reason === "mixnet-unavailable"
@@ -89,9 +94,21 @@ export async function lookupNames(addresses: string[], chain: string): Promise<M
   return labels;
 }
 
-const reverseSessionCache = new Map<string, Map<string, string>>();
+const REVERSE_CACHE_TTL_MS = 5 * 60 * 1000;
+type ReverseCacheEntry = { labels: Map<string, string>; expiresAt: number };
+const reverseSessionCache = new Map<string, ReverseCacheEntry>();
 const reverseCacheListeners = new Set<() => void>();
 let reverseCacheGen = 0;
+
+function readReverseCache(scope: string): Map<string, string> {
+  const entry = reverseSessionCache.get(scope);
+  if (!entry) return new Map();
+  if (entry.expiresAt <= Date.now()) {
+    reverseSessionCache.delete(scope);
+    return new Map();
+  }
+  return new Map(entry.labels);
+}
 
 /** Drop renderer-side reverse-lookup labels (e.g. after changing custom resolver). */
 export function clearZnsReverseCache(): void {
@@ -104,9 +121,9 @@ export function clearZnsReverseCache(): void {
 export function useCachedZnsReverse(): Map<string, string> {
   const { currentWallet } = useContext(ContextApp);
   const scope = `${currentWallet?.id}:${currentWallet?.fileName ?? ""}:${currentWallet?.chain_name ?? ""}`;
-  const [labels, setLabels] = useState<Map<string, string>>(() => new Map(reverseSessionCache.get(scope) ?? []));
+  const [labels, setLabels] = useState<Map<string, string>>(() => readReverseCache(scope));
   useEffect(() => {
-    setLabels(new Map(reverseSessionCache.get(scope) ?? []));
+    setLabels(readReverseCache(scope));
     const onClear = () => setLabels(new Map());
     reverseCacheListeners.add(onClear);
     return () => {
@@ -125,13 +142,13 @@ export function useZnsReverse(transfers: readonly Transfer[]) {
     if (!own.some((a) => matchesChain(a, chain))) return [];
     return extractExternalSentUAs(transfers, own).filter((a) => matchesChain(a, chain));
   }, [addressesUnified, transfers, chain]);
-  const [labels, setLabels] = useState(() => new Map(reverseSessionCache.get(scope) ?? []));
+  const [labels, setLabels] = useState(() => readReverseCache(scope));
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const generation = useRef<symbol | null>(null);
 
   useEffect(() => {
-    setLabels(new Map(reverseSessionCache.get(scope) ?? []));
+    setLabels(readReverseCache(scope));
     setStatus("");
     setBusy(false);
     const onClear = () => {
@@ -181,7 +198,7 @@ export function useZnsReverse(transfers: readonly Transfer[]) {
         if (request !== generation.current || cacheGen !== reverseCacheGen) return;
         batch.forEach((value, address) => found.set(address, value));
         const next = new Map(found);
-        reverseSessionCache.set(scope, next);
+        reverseSessionCache.set(scope, { labels: next, expiresAt: Date.now() + REVERSE_CACHE_TTL_MS });
         setLabels(next);
       }
       if (request === generation.current && cacheGen === reverseCacheGen && !found.size) {

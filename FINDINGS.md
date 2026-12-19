@@ -23,7 +23,7 @@ The wallet baseline is `zingolabs/zingo-pc` at `70630d68`. The Rust fork starts 
 
 ### F-01: Active Nakednet Metadata Leak in `zns:resolve` Even With Nym 4.0 Enabled
 * **Location:** `upstream 70630d68:public/electron.js:929-961` (`getZnsClient` / `ipcMain.handle("zns:resolve", ...)` at L939; replaced on `dev` HEAD by `registerZnsIpc` at L937).
-* **Observed Behavior:** After upstream merged in-process Nym 4.0 (`zingolabs/zingo-pc` PR #531, `70630d68`), transaction broadcasts and ZEC fiat price fetches route through Nym, while `zns:resolve` still instantiates `new ZNS({ network })` from `zcashname-sdk` and performs direct clearnet/nakednet `fetch()` calls. Every recipient typed into Send leaks the user's IP address and intended counterparty to the ZNS indexer.
+* **Observed Behavior:** After upstream merged in-process Nym 4.0 (`zingolabs/zingo-pc` PR #531, `70630d68`), transaction broadcasts and ZEC fiat price fetches route through Nym, while `zns:resolve` still instantiates `new ZNS({ network })` from `zcashname-sdk` and performs direct clearnet/nakednet `fetch()` calls. Uncached ZNS name lookups typed into Send could expose the user's IP address and queried name to the ZNS indexer.
 * **Fix in Zingo Sybyr:** Replace direct SDK transport with `public/znsIdentity.js` calling `getNative().mixnet_post(...)` through Nym 4.0 (`fresh exit per call`). All Sybyr directory lookups are strictly fail-closed Nym-only; the Electron IPC contract supports explicit per-call `allowClearnet: true` (never cached) and surfaces a clear route badge (`clearnet` vs `via Nym · X.Xs`).
 
 ### F-02: Missing `POST` & Bounded Binary Fetch on `zl-netutils::NetworkAccess`

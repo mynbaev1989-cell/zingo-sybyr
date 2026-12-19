@@ -334,9 +334,11 @@ const ToAddrBox = ({
     // stop the batch, so a problem is not hidden by being folded away.
     const amountProblem: boolean = !!amountError || needsAmount || needsAmountOrMemo;
     const rowHasProblem: boolean = addressIsValid !== 1 || amountProblem || !!memoError;
+    // Never let an untrusted zcash: URI label impersonate a ZNS name (.zcash / .zec) in the collapsed row.
+    const safeRequestLabel = toaddr.label && !/\.(?:zcash|zec)(?:\b|$)/i.test(toaddr.label) ? toaddr.label : "";
     const name: string =
       (showZns ? znsAlias : shownContactLabel) ||
-      toaddr.label ||
+      safeRequestLabel ||
       (toLocal ? t("sendscreen.recipient") : t("sendscreen.empty-recipient"));
     return (
       <div className={`${styles.collapsed} ${toLocal && rowHasProblem ? styles.collapsedBad : ""}`}>

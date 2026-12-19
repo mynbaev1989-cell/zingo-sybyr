@@ -7,6 +7,7 @@ import { ZcashURITarget } from "../../utils/uris";
 import Utils from "../../utils/utils";
 import { PrivateNameError, matchesChain, resolvePrivateName, validZnsName } from "../../utils/znsReverse";
 import { AddressKindEnum, ToAddrClass, WalletType } from "../appstate";
+import { MAX_MEMO_LENGTH } from "../send/recipientVerdict";
 import { useSwapAddresses } from "../swap/useSwapAddresses";
 import AlertBanner from "../ui/AlertBanner";
 import Button from "../ui/Button";
@@ -91,19 +92,29 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
     setRename(false);
   };
 
+  const hasDuplicateClaim = (targetName: string): boolean => {
+    const isClaimForName = (m: string) => {
+      const parts = m.split(":");
+      return parts.length >= 5 && parts[0] === "ZNS" && parts[1] === "claim" && parts[3] === targetName;
+    };
+    const nowSec = Date.now() / 1000;
+    return valueTransfers.some((v) => {
+      if (v.type !== "sent" || v.status === "failed" || !v.memos?.some(isClaimForName)) return false;
+      if (v.status !== "confirmed") return true;
+      // Block accidental double-payment right after confirmation while zns-mint is still indexing the block.
+      return typeof v.time === "number" && v.time > 0 && nowSec - v.time < 600;
+    });
+  };
+
   const check = async () => {
     if (!valid || busy || busyRef.current) return;
     // Все поля прошли ASCII-фильтр, поэтому длина совпадает с числом байт UTF-8.
-    if (memo.length > 512) return setError("The claim memo exceeds 512 bytes. Choose a shorter address or name.");
-    // Защита от повторной оплаты после перезапуска, пока прошлая отправка claim для того же имени ещё не подтверждена.
-    const isClaimForName = (m: string) => {
-      const parts = m.split(":");
-      return parts.length >= 5 && parts[0] === "ZNS" && parts[1] === "claim" && parts[3] === name;
-    };
-    const inFlightClaim = valueTransfers.some(
-      (v) => v.type === "sent" && v.status !== "confirmed" && v.status !== "failed" && v.memos?.some(isClaimForName),
-    );
-    if (inFlightClaim) {
+    // Согласовано с MAX_MEMO_LENGTH (511) в recipientVerdict.ts, чтобы Send принял мемо без отказа.
+    if (memo.length > MAX_MEMO_LENGTH) {
+      return setError(`The claim memo exceeds ${MAX_MEMO_LENGTH} bytes. Choose a shorter address or name.`);
+    }
+    // Защита от повторной оплаты, пока прошлая отправка claim для того же имени ещё в mempool или только что подтвердилась.
+    if (hasDuplicateClaim(name)) {
       return setError("A pending claim payment with this memo is already in flight. Check History before paying again.");
     }
     busyRef.current = true;
@@ -158,7 +169,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
       if (!mounted.current) return;
       if (
         info?.kind !== AddressKindEnum.unified ||
-        !info.receivers.some((r) => ["orchard", "sapling", "ironwood"].includes(r))
+        !info.receivers.some((r) => r === "orchard" || r === "ironwood")
       ) {
         return setError("The treasury has no valid shielded receiver on this network.");
       }
@@ -175,6 +186,11 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
 
   const review = () => {
     if (!ready || !quote || hasDraft || insufficient) return;
+    if (hasDuplicateClaim(name)) {
+      edit();
+      setError("A pending claim payment with this memo is already in flight. Check History before paying again.");
+      return;
+    }
     if (Date.now() >= quote.expires) {
       edit();
       setError("The quote expired. Check the name and price again.");
@@ -215,7 +231,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
       setBusy(true);
       setError("");
       try {
-        const result = await resolvePrivateName(paid.name, chain);
+        const result = await resolvePrivateName(paid.name, chain, { builtInOnly: true });
         if (!mounted.current) return;
         if (result.address !== pending.address || !(await owns(result.address))) throw new Error();
         if (!mounted.current) return;
@@ -386,8 +402,9 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
             />
           </div>
           <p className={styles.note}>
-            Keep the amount and memo unchanged and leave Reply-To off. After confirmation, open the wallet menu and
-            select Check registration to verify the name{rename && " and rename this wallet"}.
+            No active registration was found; protected names may require an access code (zns-mint refunds rejected
+            claims minus fees). Keep the amount and memo unchanged and leave Reply-To off. After confirmation, open the
+            wallet menu and select Check registration to verify the name{rename && " and rename this wallet"}.
           </p>
         </>
       )}

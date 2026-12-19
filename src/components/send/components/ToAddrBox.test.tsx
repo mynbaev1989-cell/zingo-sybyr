@@ -710,4 +710,23 @@ describe("ToAddrBox in a batch", () => {
     expect(updateToField).toHaveBeenCalledWith(shared, null, null);
     expect(await screen.findByText("Contact · Bob")).toBeInTheDocument();
   });
+
+  it("blocks untrusted zcash: URI labels ending in .zcash or .zec from impersonating a ZNS name when collapsed", () => {
+    const spoofed = Object.assign(new ToAddrClass(), {
+      to: "u1attacker000000000000000000",
+      amount: 1,
+      label: "alice.zcash",
+    });
+    const { rerender } = render(<ToAddrBox {...makeProps({ toaddr: spoofed, index: 1, total: 2, collapsed: true })} />);
+    expect(screen.queryByText("alice.zcash")).not.toBeInTheDocument();
+    expect(screen.getByText("Recipient")).toBeInTheDocument();
+
+    const homoglyph = Object.assign(new ToAddrClass(), {
+      to: "u1attacker000000000000000000",
+      amount: 1,
+      label: "аlice.zcash",
+    });
+    rerender(<ToAddrBox {...makeProps({ toaddr: homoglyph, index: 1, total: 2, collapsed: true })} />);
+    expect(screen.queryByText("аlice.zcash")).not.toBeInTheDocument();
+  });
 });

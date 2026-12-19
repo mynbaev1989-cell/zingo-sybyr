@@ -161,6 +161,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   const [profileChecksForKey, setProfileChecksForKey] = useState<string>("");
   const [checkingProfiles, setCheckingProfiles] = useState<boolean>(false);
   const [acknowledgedAddressMismatch, setAcknowledgedAddressMismatch] = useState<boolean>(false);
+  const [acknowledgedUncheckedZns, setAcknowledgedUncheckedZns] = useState<boolean>(false);
   const [includeZnsReplyTo, setIncludeZnsReplyTo] = useState<boolean>(false);
 
   // Every opening starts at the review.
@@ -270,6 +271,14 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     const result = profileChecks[recipient.id];
     return !!znsAliasOf(recipient) && result?.ok === true && result.profile.isSuffixedClone;
   });
+  const uncheckedZns = recipients.filter((recipient: ToAddrClass) => znsChecks[recipient.id]?.kind === "unchecked");
+  const uncheckedKey = uncheckedZns
+    .map((recipient: ToAddrClass) => `${recipient.id}:${znsChecks[recipient.id]?.alias ?? ""}:${recipient.to}`)
+    .join("|");
+  useEffect(() => {
+    setAcknowledgedUncheckedZns(false);
+  }, [modalIsOpen, uncheckedKey]);
+
   const mismatchKey = profileMismatches
     .map((recipient: ToAddrClass) => `${recipient.id}:${znsAliasOf(recipient)}:${recipient.to}`)
     .join("|");
@@ -494,7 +503,8 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
       !feeQuoted ||
       profileVerificationPending ||
       replyToMemoTooLong ||
-      (profileMismatches.length > 0 && !acknowledgedAddressMismatch)
+      (profileMismatches.length > 0 && !acknowledgedAddressMismatch) ||
+      (uncheckedZns.length > 0 && !acknowledgedUncheckedZns)
     ) {
       return;
     }
@@ -712,6 +722,18 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
           </div>
         )}
 
+        {uncheckedZns.length > 0 && (
+          <div className={styles.znsMismatchWarning} role="alert">
+            <strong>ZNS name could not be rechecked over Nym.</strong>
+            <Checkbox
+              className={styles.znsMismatchCheckbox}
+              checked={acknowledgedUncheckedZns}
+              onChange={(event) => setAcknowledgedUncheckedZns(event.target.checked)}
+              label="I understand this ZNS name could not be rechecked and want to send to the saved address."
+            />
+          </div>
+        )}
+
         <DetailList>
           <DetailRow label={t("send.confirm-privacy-level")} value={<PrivacyBadge level={worst} />} />
           <DetailRow
@@ -754,7 +776,8 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
             !feeQuoted ||
             profileVerificationPending ||
             replyToMemoTooLong ||
-            (profileMismatches.length > 0 && !acknowledgedAddressMismatch)
+            (profileMismatches.length > 0 && !acknowledgedAddressMismatch) ||
+            (uncheckedZns.length > 0 && !acknowledgedUncheckedZns)
           }
         >
           {anyChanged ? t("send.confirm-nym-new") : t("sendscreen.confirm-send")}

@@ -422,12 +422,19 @@ function createZnsIdentity(deps) {
     if (typeof name !== "string" || !NAME_RE.test(name)) return { ok: false, reason: "invalid-name", route: "nym" };
     const c = chainOf(chain);
     if (!c) return { ok: false, reason: "unsupported-chain", route: "nym" };
+    const builtInOnly = Boolean(opts && opts.builtInOnly === true);
     const key = `${c}:${name}`;
-    const hit = opts && opts.fresh === true ? null : cacheGet(resolveCache, key);
+    const hit = opts && (opts.fresh === true || builtInOnly) ? null : cacheGet(resolveCache, key);
     if (hit) return { ...hit.value, route: "cache", rttMs: 0 };
     const epoch = resolverEpoch;
     try {
-      const { result, route, rttMs, endpoint } = await rpc(c, "resolve", { query: name, with_proof: true }, opts);
+      const { result, route, rttMs, endpoint } = await rpc(
+        c,
+        "resolve",
+        { query: name, with_proof: true },
+        opts,
+        builtInOnly,
+      );
       if (result === null) {
         return { ok: false, reason: "not-found", route };
       }
@@ -448,8 +455,8 @@ function createZnsIdentity(deps) {
           value.proofVerified = false;
         }
       }
-      // Never cache clearnet answers, failed proofs, or responses that raced across a resolver change.
-      if (route === "nym" && value.proofVerified !== false && epoch === resolverEpoch) {
+      // Never cache clearnet answers, failed proofs, built-in-only claim checks, or responses across a resolver change.
+      if (!builtInOnly && route === "nym" && value.proofVerified !== false && epoch === resolverEpoch) {
         cacheSet(resolveCache, key, { value, expires: now() + RESOLVE_TTL_MS }, RESOLVE_CACHE_MAX);
       }
       return value;

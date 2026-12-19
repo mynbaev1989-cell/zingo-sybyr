@@ -162,7 +162,7 @@ it("warns and disables Review in Send when spendable balance cannot cover the cl
 it("refuses an oversize ASCII memo before IPC", async () => {
   openClaim({ addressesUnified: [new UnifiedAddressClass(0, 0, "utest1" + "q".repeat(500), true, false, false)] });
   check();
-  expect(await screen.findByText(/exceeds 512/)).toBeInTheDocument();
+  expect(await screen.findByText(/exceeds 511/)).toBeInTheDocument();
   expect(invoke).not.toHaveBeenCalled();
 });
 
@@ -270,7 +270,7 @@ it.each([true, false])("verifies the registration and respects the rename choice
   expect(rename).not.toHaveBeenCalled();
   fireEvent.click(verify);
   expect(await screen.findByText(/Registration verified/)).toBeInTheDocument();
-  expect(invoke).toHaveBeenLastCalledWith("zns:resolve", quote.name, "test", { fresh: true });
+  expect(invoke).toHaveBeenLastCalledWith("zns:resolve", quote.name, "test", { fresh: true, builtInOnly: true });
   expect(native.check_my_address).toHaveBeenCalledTimes(2);
   expect(rename.mock.calls).toEqual(optIn ? [[7, "zingosybyr.zcash"]] : []);
 });
@@ -353,7 +353,7 @@ it("prepares a mainnet claim with the selected period and receiving address", as
       status: "success",
       address_kind: "unified",
       chain_name: "main",
-      receivers_available: ["sapling"],
+      receivers_available: ["orchard", "sapling"],
     }),
   );
   check();
@@ -363,4 +363,35 @@ it("prepares a mainnet claim with the selected period and receiving address", as
   expect(setSendTo).toHaveBeenCalledWith(
     expect.objectContaining({ address: "u1tttttttttttt", amount: 0.153, memoString: memo }),
   );
+});
+
+it("rejects a Sapling-only treasury UA and blocks recently confirmed duplicate claims", async () => {
+  const { unmount } = openClaim();
+  (native.parse_address as jest.Mock).mockResolvedValueOnce(
+    JSON.stringify({
+      status: "success",
+      address_kind: "unified",
+      chain_name: "test",
+      receivers_available: ["sapling"],
+    }),
+  );
+  check();
+  expect(await screen.findByText(/no valid shielded receiver/i)).toBeInTheDocument();
+  unmount();
+
+  openClaim({
+    valueTransfers: [
+      { ...payment, time: Math.floor(Date.now() / 1000) - 60 } as ValueTransferClass,
+    ],
+  });
+  check();
+  expect(await screen.findByText(/already in flight/i)).toBeInTheDocument();
+});
+
+it("verifies claimed registration strictly via built-in endpoints (builtInOnly: true)", async () => {
+  const { valueTransfers } = await review();
+  valueTransfers.push(payment);
+  fireEvent.click(registration());
+  expect(await screen.findByText(/Registration verified/)).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("zns:resolve", quote.name, "test", { fresh: true, builtInOnly: true });
 });

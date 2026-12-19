@@ -6,6 +6,18 @@ import { matchesChain } from "../../utils/znsReverse";
 
 /** How long the lookup of one name may hold up opening the confirmation. */
 const RECHECK_TIMEOUT_MS = 8000;
+const BATCH_JITTER_MIN_MS = 150;
+const BATCH_JITTER_MAX_MS = 450;
+
+const defaultBatchJitter = (): number =>
+  BATCH_JITTER_MIN_MS + Math.floor(Math.random() * (BATCH_JITTER_MAX_MS - BATCH_JITTER_MIN_MS + 1));
+
+const defaultSleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+export type RecheckOptions = {
+  jitterMs?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+};
 
 /** What the lookup right before a payment found for one recipient. */
 export type ZnsCheckType =
@@ -57,6 +69,7 @@ export const recheckZnsContacts = async (
   resolve: (alias: string, chain: ServerChainNameEnum) => Promise<ZnsResolveResult> = (alias, c) =>
     resolveZnsAlias(alias, c, { fresh: true }),
   timeoutMs: number = RECHECK_TIMEOUT_MS,
+  options: RecheckOptions = {},
 ): Promise<ZnsRecheckType> => {
   const targets = toaddrs
     .map((toaddr) => {
@@ -68,22 +81,37 @@ export const recheckZnsContacts = async (
       (pair): pair is { toaddr: ToAddrClass; contact: AddressBookEntryClass | undefined; alias: string } => !!pair,
     );
 
+  const uniqueAliases = [...new Set(targets.map(({ alias }) => alias))];
+  // Multi-recipient batches shuffle and jitter ZNS rechecks so the indexer cannot
+  // trivially link co-occurring names to a single outgoing transaction.
+  if (uniqueAliases.length > 1) {
+    for (let i = uniqueAliases.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [uniqueAliases[i], uniqueAliases[j]] = [uniqueAliases[j], uniqueAliases[i]];
+    }
+  }
+  const jitterMs = options.jitterMs ?? defaultBatchJitter;
+  const sleep = options.sleep ?? defaultSleep;
+
   const answers = new Map<string, ZnsResolveResult | null>();
-  await Promise.all(
-    [...new Set(targets.map(({ alias }) => alias))].map(async (alias) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<null>((done) => {
-        timer = setTimeout(() => done(null), timeoutMs);
-      });
-      try {
-        answers.set(alias, await Promise.race([resolve(alias, chain), timeout]));
-      } catch {
-        answers.set(alias, null);
-      } finally {
-        if (timer !== undefined) clearTimeout(timer);
-      }
-    }),
-  );
+  for (let i = 0; i < uniqueAliases.length; i += 1) {
+    if (i > 0) {
+      const wait = jitterMs();
+      if (wait > 0) await sleep(wait);
+    }
+    const alias = uniqueAliases[i];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((done) => {
+      timer = setTimeout(() => done(null), timeoutMs);
+    });
+    try {
+      answers.set(alias, await Promise.race([resolve(alias, chain), timeout]));
+    } catch {
+      answers.set(alias, null);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
 
   const result: ZnsRecheckType = { checks: {}, moved: [], gone: [] };
   for (const { toaddr, contact, alias } of targets) {

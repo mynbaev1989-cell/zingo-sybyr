@@ -73,6 +73,7 @@ const commitMeta = [
 fs.writeFileSync(path.join(STAGE_DIR, "COMMIT.txt"), commitMeta, "utf8");
 
 const filesToInclude = [
+  "LICENSE",
   "README.md",
   "FINDINGS.md",
   "docs/THREAT_MODEL.md",
