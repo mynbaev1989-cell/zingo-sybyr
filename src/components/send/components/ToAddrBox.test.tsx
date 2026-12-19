@@ -735,4 +735,82 @@ describe("ToAddrBox in a batch", () => {
       unmount();
     }
   });
+
+  it("offers opt-in Nym name verification for a pasted Unified Address with zero passive calls and binds alias only after bidirectional match", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ipcRenderer } = require("../../../electronBridge");
+    const invoke = ipcRenderer.invoke as jest.Mock;
+    invoke.mockReset();
+
+    const pasted = "u1pastedrecipient0000000000000000000000000000";
+    (native.parse_address as jest.Mock).mockResolvedValue(
+      JSON.stringify({
+        status: "success",
+        address_kind: "unified",
+        chain_name: "main",
+        receivers_available: ["orchard"],
+      }),
+    );
+
+    const toaddr = Object.assign(new ToAddrClass(), { to: pasted });
+    const updateZnsAlias = jest.fn();
+    const updateToField = jest.fn();
+    render(<ToAddrBox {...makeProps({ toaddr, updateZnsAlias, updateToField })} />);
+
+    const checkBtn = await screen.findByRole("button", { name: "Check .zcash name via Nym" });
+    // Zero passive ZNS lookups before explicit click.
+    expect(invoke).not.toHaveBeenCalled();
+
+    invoke
+      .mockResolvedValueOnce({
+        ok: true,
+        results: { [pasted]: { names: [{ name: "zechariah" }], route: "nym", rttMs: 2100 } },
+      })
+      .mockResolvedValueOnce({ ok: true, address: pasted, route: "nym", rttMs: 1900, proofVerified: true })
+      .mockResolvedValueOnce({ ok: false, reason: "not-found", route: "nym" });
+
+    fireEvent.click(checkBtn);
+
+    await waitFor(() => expect(updateZnsAlias).toHaveBeenCalledWith("zechariah.zcash"));
+    // Must never overwrite the pasted payment address.
+    expect(updateToField).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith("zns:reverse", [pasted], "main");
+    expect(invoke).toHaveBeenCalledWith("zns:resolve", "zechariah", "main", { fresh: true });
+  });
+
+  it("does not offer pasted-address ZNS check for transparent addresses and shows a warning when Nym is unavailable", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ipcRenderer } = require("../../../electronBridge");
+    const invoke = ipcRenderer.invoke as jest.Mock;
+    invoke.mockReset();
+
+    (native.parse_address as jest.Mock).mockResolvedValueOnce(
+      JSON.stringify({
+        status: "success",
+        address_kind: "transparent",
+        chain_name: "main",
+        receivers_available: ["transparent"],
+      }),
+    );
+    const { unmount } = render(
+      <ToAddrBox {...makeProps({ toaddr: Object.assign(new ToAddrClass(), { to: "t1transparent00000000000000000000000" }) })} />,
+    );
+    await screen.findByText("Transparent");
+    expect(screen.queryByRole("button", { name: "Check .zcash name via Nym" })).not.toBeInTheDocument();
+    unmount();
+
+    const pasted = "u1offlinerecipient00000000000000000000000000";
+    (native.parse_address as jest.Mock).mockResolvedValue(
+      JSON.stringify({
+        status: "success",
+        address_kind: "unified",
+        chain_name: "main",
+        receivers_available: ["orchard"],
+      }),
+    );
+    invoke.mockResolvedValueOnce({ ok: false, reason: "mixnet-unavailable" });
+    render(<ToAddrBox {...makeProps({ toaddr: Object.assign(new ToAddrClass(), { to: pasted }) })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check .zcash name via Nym" }));
+    expect(await screen.findByText(/Nym mixnet is unavailable/i)).toBeInTheDocument();
+  });
 });

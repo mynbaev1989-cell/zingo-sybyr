@@ -1,0 +1,96 @@
+name: Zingo Sybyr Unsigned Release Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. build-weekend-2026)"
+        required: true
+        default: "build-weekend-2026"
+
+permissions:
+  contents: write
+
+jobs:
+  verify-bundle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "yarn"
+      - run: yarn install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-swapkit-secrets.js
+      - run: node scripts/pack-verification.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sybyr-verification-bundle
+          path: dist-verify/sybyr-verification-build-weekend-2026.zip
+
+  package:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            platform: linux
+            build_cmd: node scripts/stage-ses.js && yarn build-linux && npx electron-builder -l AppImage -c.extraMetadata.main=build/electron.js -c.afterSign=null -c.afterAllArtifactBuild=null --publish never
+            glob: "dist/*.AppImage"
+          - runner: windows-latest
+            platform: win-x64
+            build_cmd: node scripts/stage-ses.js && yarn build-win-x64 && node scripts/stage-vcruntime.js --arch x64 && node scripts/check-win-arch.js --arch x64 && npx electron-builder -w zip --x64 -c.extraMetadata.main=build/electron.js -c.afterSign=null -c.afterAllArtifactBuild=null -c.win.azureSignOptions=null --publish never
+            glob: "dist/*.zip"
+          - runner: macos-14
+            platform: mac-arm64
+            build_cmd: node scripts/stage-ses.js && LZMA_API_STATIC=1 yarn build-mac-arm64 && npx electron-builder -m dmg --arm64 -c.extraMetadata.main=build/electron.js -c.afterSign=null -c.afterAllArtifactBuild=null -c.mac.identity=null --publish never
+            glob: "dist/*.dmg"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+      - uses: jwlawson/actions-setup-cmake@v2
+        with:
+          cmake-version: "latest"
+      - name: Install dependencies
+        run: yarn setup
+      - name: Build unsigned demo package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        shell: bash
+        run: ${{ matrix.build_cmd }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sybyr-${{ matrix.platform }}
+          path: ${{ matrix.glob }}
+
+  draft-release:
+    needs: [verify-bundle, package]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create Draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          gh release delete "$TAG" --yes || true
+          gh release create "$TAG" release-assets/* \
+            --draft \
+            --title "Zingo Sybyr — ${TAG}" \
+            --notes "Unsigned cross-platform Zingo Sybyr builds (Windows x64 ZIP, Linux x64 AppImage, macOS arm64 DMG), verification bundle, and SHA256SUMS.txt built directly from commit ${GITHUB_SHA}."

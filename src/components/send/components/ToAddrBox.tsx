@@ -5,6 +5,7 @@ import Utils from "../../../utils/utils";
 import { ContextApp } from "../../../context/ContextAppState";
 import { detectSpoofRisk, isSameZnsAlias, isZnsAlias, extractZnsName, looksLikeZnsLabel } from "../../../utils/zns";
 import { canonicalZcashAddress } from "../../../utils/spoofShield";
+import { lookupVerifiedAddressName, matchesChain } from "../../../utils/znsReverse";
 import { shell } from "../../../electronBridge";
 import ContactPicker from "../../common/ContactPicker";
 import ScanQrModal from "../../common/ScanQrModal";
@@ -146,6 +147,11 @@ const ToAddrBox = ({
   // badge survives Send ↔ AddressBook navigation. `znsStatus` is purely transient.
   const [znsAlias, setZnsAliasLocal] = useState<string>(toaddr.znsAlias);
   const [lookupRetry, setLookupRetry] = useState<number>(0);
+  const [reverseBusy, setReverseBusy] = useState<boolean>(false);
+  const [reverseStatus, setReverseStatus] = useState<"" | "not-found" | "mixnet-unavailable" | "network">("");
+  const reverseReqRef = useRef<symbol | null>(null);
+  const toLocalRef = useRef<string>(toLocal);
+  toLocalRef.current = toLocal;
   const [contactsOpen, setContactsOpen] = useState<boolean>(false);
   const [saveContactOpen, setSaveContactOpen] = useState<boolean>(false);
   const [scanOpen, setScanOpen] = useState<boolean>(false);
@@ -210,6 +216,46 @@ const ToAddrBox = ({
     setZnsAlias(name);
     setToLocal(address);
     updateToField(address, null, null);
+  };
+
+  useEffect(() => {
+    reverseReqRef.current = null;
+    setReverseBusy(false);
+    setReverseStatus("");
+  }, [toLocal, serverChainName, znsAlias]);
+
+  useEffect(
+    () => () => {
+      reverseReqRef.current = null;
+    },
+    [],
+  );
+
+  const canCheckPastedName: boolean =
+    !znsAlias &&
+    addressIsValid === 1 &&
+    addressKind === AddressKindEnum.unified &&
+    !publicReceiver &&
+    matchesChain(canonicalZcashAddress(toLocal), serverChainName);
+
+  const checkPastedAddressName = async () => {
+    if (reverseBusy || !canCheckPastedName) return;
+    const req = Symbol();
+    const target = canonicalZcashAddress(toLocal);
+    reverseReqRef.current = req;
+    setReverseBusy(true);
+    setReverseStatus("");
+    try {
+      const result = await lookupVerifiedAddressName(target, serverChainName);
+      if (reverseReqRef.current !== req || canonicalZcashAddress(toLocalRef.current) !== target) return;
+      if (result.ok) {
+        setZnsAlias(result.alias);
+      } else {
+        setReverseStatus(result.reason);
+      }
+    } finally {
+      if (reverseReqRef.current === req) setReverseBusy(false);
+    }
   };
 
   // Generic "clear the recipient field" — handles both the ZNS-resolved case
@@ -538,6 +584,37 @@ const ToAddrBox = ({
           onPick={pickName}
           onRetry={() => setLookupRetry((value) => value + 1)}
         />
+      )}
+
+      {canCheckPastedName && (
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "var(--space-8)",
+            marginTop: "var(--space-4)",
+          }}
+        >
+          <Button variant="quiet" size="small" busy={reverseBusy} disabled={reverseBusy} onClick={checkPastedAddressName}>
+            {t("sybyr.send-check-name-nym")}
+          </Button>
+          {reverseStatus && (
+            <span
+              role="status"
+              style={{
+                fontSize: "var(--text-xs)",
+                color: reverseStatus === "not-found" ? "var(--fg-muted)" : "var(--fg-warning)",
+              }}
+            >
+              {reverseStatus === "not-found"
+                ? t("sybyr.send-reverse-none")
+                : reverseStatus === "mixnet-unavailable"
+                  ? t("sybyr.send-reverse-nym-off")
+                  : t("sybyr.send-reverse-failed")}
+            </span>
+          )}
+        </div>
       )}
 
       {znsAlias && <ZnsProfileCard name={znsAlias} chain={serverChainName} znsAddress={toLocal} />}

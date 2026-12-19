@@ -1,4 +1,11 @@
-import { extractExternalSentUAs, lookupNames, matchesChain, parseSybyrReplyTo, resolvePrivateName } from "./znsReverse";
+import {
+  extractExternalSentUAs,
+  lookupNames,
+  lookupVerifiedAddressName,
+  matchesChain,
+  parseSybyrReplyTo,
+  resolvePrivateName,
+} from "./znsReverse";
 import { ipcRenderer } from "../electronBridge";
 
 jest.mock("../electronBridge");
@@ -84,3 +91,56 @@ it.each([{ route: "clearnet" }, { address: "utest1wrong" }, { proofVerified: fal
     await expect(resolvePrivateName("alice", "main")).rejects.toThrow();
   },
 );
+
+describe("lookupVerifiedAddressName", () => {
+  it("verifies reverse + forward match over Nym, rejects clearnet/mismatch/bad-proof, and classifies mixnet outages", async () => {
+    const invoke = ipcRenderer.invoke as jest.Mock;
+    const ua = "u1zechariah0000000000000000000000000000000000";
+
+    // Happy path (accepts uppercase Bech32m input by canonicalizing).
+    invoke
+      .mockReset()
+      .mockResolvedValueOnce({
+        ok: true,
+        results: { [ua]: { names: [{ name: "аlice" }, { name: "zechariah" }], route: "nym", rttMs: 2200 } },
+      })
+      .mockResolvedValueOnce({ ok: true, address: ua, route: "nym", rttMs: 2100, proofVerified: true });
+    expect(await lookupVerifiedAddressName(ua.toUpperCase(), "main")).toEqual({
+      ok: true,
+      alias: "zechariah.zcash",
+      route: "nym",
+    });
+
+    // Rejects clearnet reverse response (fail-closed Nym).
+    invoke.mockReset().mockResolvedValueOnce({
+      ok: true,
+      results: { [ua]: { names: [{ name: "zechariah" }], route: "clearnet", rttMs: 120 } },
+    });
+    expect(await lookupVerifiedAddressName(ua, "main")).toEqual({ ok: false, reason: "network" });
+
+    // Rejects reverse-index poisoning where forward resolution points to a different address.
+    invoke
+      .mockReset()
+      .mockResolvedValueOnce({
+        ok: true,
+        results: { [ua]: { names: [{ name: "victim" }], route: "nym", rttMs: 1000 } },
+      })
+      .mockResolvedValueOnce({ ok: true, address: "u1different0000000000000000000000000000000000", route: "nym", rttMs: 1000 });
+    expect(await lookupVerifiedAddressName(ua, "main")).toEqual({ ok: false, reason: "network" });
+
+    // Rejects failed Merkle proof on forward check.
+    invoke
+      .mockReset()
+      .mockResolvedValueOnce({
+        ok: true,
+        results: { [ua]: { names: [{ name: "zechariah" }], route: "nym", rttMs: 1000 } },
+      })
+      .mockResolvedValueOnce({ ok: true, address: ua, route: "nym", rttMs: 1000, proofVerified: false });
+    expect(await lookupVerifiedAddressName(ua, "main")).toEqual({ ok: false, reason: "network" });
+
+    // Propagates mixnet-unavailable cleanly and returns not-found on empty list or wrong chain.
+    invoke.mockReset().mockResolvedValueOnce({ ok: false, reason: "mixnet-unavailable" });
+    expect(await lookupVerifiedAddressName(ua, "main")).toEqual({ ok: false, reason: "mixnet-unavailable" });
+    expect(await lookupVerifiedAddressName(ua, "test")).toEqual({ ok: false, reason: "not-found" });
+  });
+});

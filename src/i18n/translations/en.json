@@ -1581,6 +1581,10 @@
     "send-amount-aria": "Amount",
     "send-max-aria": "Set maximum amount",
     "send-memo-aria": "Memo",
-    "lookup-pay-aria": "Pay {name}"
+    "lookup-pay-aria": "Pay {name}",
+    "send-check-name-nym": "Check .zcash name via Nym",
+    "send-reverse-none": "No registered .zcash name found via Nym.",
+    "send-reverse-nym-off": "Nym mixnet is unavailable. Turn on Nym to check this address.",
+    "send-reverse-failed": "Could not verify a .zcash name for this address via Nym."
   }
 }

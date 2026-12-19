@@ -1581,6 +1581,10 @@
     "send-amount-aria": "Сумма",
     "send-max-aria": "Указать максимальную сумму",
     "send-memo-aria": "Memo",
-    "lookup-pay-aria": "Оплатить {name}"
+    "lookup-pay-aria": "Оплатить {name}",
+    "send-check-name-nym": "Проверить имя .zcash через Nym",
+    "send-reverse-none": "Зарегистрированное имя .zcash через Nym не найдено.",
+    "send-reverse-nym-off": "Микснет Nym недоступен. Включите Nym, чтобы проверить этот адрес.",
+    "send-reverse-failed": "Не удалось подтвердить имя .zcash для этого адреса через Nym."
   }
 }

@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ContextApp } from "../context/ContextAppState";
 import { ipcRenderer, native } from "../electronBridge";
+import { canonicalZcashAddress } from "./spoofShield";
 
 type Transfer = { type: string; address?: string };
 type Route = "nym" | "cache" | "clearnet";
@@ -92,6 +93,55 @@ export async function lookupNames(addresses: string[], chain: string): Promise<M
     }
   }
   return labels;
+}
+
+export type VerifiedAddressNameResult =
+  | { ok: true; alias: string; route: "nym" | "cache" }
+  | { ok: false; reason: "not-found" | "mixnet-unavailable" | "network" };
+
+/**
+ * Opt-in bidirectional ZNS lookup for a pasted Unified Address in Send.
+ * Fires zero passive calls, rejects clearnet, and requires a fresh forward
+ * Nym resolve to confirm the returned name still points to `address`.
+ */
+export async function lookupVerifiedAddressName(address: string, chain: string): Promise<VerifiedAddressNameResult> {
+  const target = canonicalZcashAddress(address);
+  if (!matchesChain(target, chain)) return { ok: false, reason: "not-found" };
+  let response: Batch;
+  try {
+    response = await ipcRenderer.invoke("zns:reverse", [target], chain);
+  } catch {
+    return { ok: false, reason: "network" };
+  }
+  if (!response?.ok) {
+    return { ok: false, reason: response?.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network" };
+  }
+  const entry = response.results?.[target];
+  if (!entry || entry.route === "clearnet" || (entry.route !== "nym" && entry.route !== "cache")) {
+    return { ok: false, reason: "network" };
+  }
+  const candidates = [...new Set(entry.names.map(({ name }) => name).filter(validZnsName))].slice(0, 3);
+  if (!candidates.length) return { ok: false, reason: "not-found" };
+
+  for (const name of candidates) {
+    try {
+      const fwd: Resolution = await ipcRenderer.invoke("zns:resolve", name, chain, { fresh: true });
+      if (
+        fwd?.ok &&
+        (fwd.route === "nym" || fwd.route === "cache") &&
+        fwd.proofVerified !== false &&
+        canonicalZcashAddress(fwd.address) === target
+      ) {
+        return { ok: true, alias: `${name}.zcash`, route: fwd.route };
+      }
+      if (!fwd?.ok && fwd?.reason === "mixnet-unavailable") {
+        return { ok: false, reason: "mixnet-unavailable" };
+      }
+    } catch {
+      return { ok: false, reason: "network" };
+    }
+  }
+  return { ok: false, reason: "network" };
 }
 
 const REVERSE_CACHE_TTL_MS = 5 * 60 * 1000;

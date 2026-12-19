@@ -979,7 +979,7 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
           <button
             type="button"
             className={styles.address}
-            aria-label="Copy address"
+            aria-label={t("history.copy-address")}
             title={toaddr.to}
             onClick={() => {
               copy(toaddr.to, t("history.addresscopied"));
