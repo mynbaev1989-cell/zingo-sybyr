@@ -81,12 +81,12 @@ Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic 
 
 ## 1. Team
 
-| Member (GitHub) | Role and owned track |
-|---|---|
-| `@mynbaev1989-cell` | Team lead, chief architect, integration, CI/QA, live Testnet & release (`Track 4`) |
-| `@Novichok-prog` | Rust Nym 4.0 `POST`/binary fetch, lock-free Neon bridge & Electron Main IPC (`Track 1`) |
-| `@erasyltregali-art` | Send flow, Zcash.me profile card, Sybyr Spoof Shield & 1-tap contact refresh (`Track 2`) |
-| `@orazymbetayatolla-stack` | Private reverse lookup, shielded Reply-To, Mixnet Doctor & in-app ZNS claim (`Track 3`) |
+| Member | GitHub | Role and owned track |
+|---|---|---|
+| **Erlan Erasyl** | `@mynbaev1989-cell` | Team lead, chief architect, integration, CI/QA, live Testnet & release (`Track 4`) |
+| **Nurbolat Nurgaliyev** *(Нурболат Нургалиев)* | `@Novichok-prog` | Rust Nym 4.0 `POST`/binary fetch, lock-free Neon bridge, Electron Main IPC & `zcashname-sdk` advisory (`Track 1`) |
+| **Yerassyl** | `@erasyltregali-art` | Send flow, Zcash.me profile card, Sybyr Spoof Shield & 1-tap contact refresh (`Track 2`) |
+| **Ayatolla** | `@orazymbetayatolla-stack` | Private reverse lookup, shielded Reply-To, Mixnet Doctor & in-app ZNS claim (`Track 3`) |
 
 ---
 
