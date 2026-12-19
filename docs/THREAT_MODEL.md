@@ -1,0 +1,59 @@
+# Zingo Sybyr — Security & Privacy Threat Model (`THREAT_MODEL.md`)
+
+## 1. Security Objectives & Assets
+
+1. **Network-Layer Anonymity:** Prevent ZNS indexers, Zcash.me, and avatar CDNs (`*.supabase.co`) from linking a user's IP address or transaction timing to ZNS names or recipient Unified Addresses.
+2. **Recipient Integrity (Anti-Spoofing):** Guarantee that the Zcash address paid in a shielded transaction comes strictly from the ZNS registry (never silently replaced by an external profile API), and block accidental sends on mismatch, homoglyph lookalikes, or suffixed impersonators.
+3. **Renderer Sandbox & Process Isolation:** Preserve Electron's SES lockdown, LavaMoat webpack policy (`lavamoat/webpack/policy.json`), strict CSP (`connect-src` / `img-src`), and least-privilege `public/preload.js` bridge.
+4. **Wallet Availability & Non-Blocking Concurrency:** Ensure Nym mixnet latency (1–3 s per fresh exit) never blocks `LIGHTCLIENT` sync, sends, or UI responsiveness.
+
+---
+
+## 2. Trust Boundaries
+
+```
++-------------------------------------------------------------------------+
+| Renderer (SES Lockdown + Strict CSP: NO external fetch, NO remote img)  |
+|   src/utils/zns.ts, znsReverse.ts, SendConfirmModal, ZnsProfileCard     |
++------------------------------------+------------------------------------+
+                                     | Narrow preload allowlist ONLY:
+                                     | zns:resolve, zns:reverse, zns:profile,
+                                     | zns:claimInfo, zns:doctorProbe,
+                                     | zns:getResolverConfig, zns:setResolverUrl
+                                     v
++-------------------------------------------------------------------------+
+| Electron Main Process (public/znsIdentity.js)                           |
+|   Validation, Mainnet failover, RAM-only TTL caches, shuffle + jitter,  |
+|   PNG/JPEG/WebP magic-byte verification (rejects SVG), fail-closed gate |
++------------------------------------+------------------------------------+
+                                     | Main-only native handles (NOT in preload):
+                                     | mixnet_post, mixnet_fetch_bytes,
+                                     | set_zns_custom_host
+                                     v
++-------------------------------------------------------------------------+
+| Rust Native Addon (native/src/lib.rs) + Forked zingolib (zl-netutils)   |
+|   Strict HTTPS:443 URL/host allowlist, NO userinfo, NO IP/localhost,    |
+|   NO HTTP redirects, lock-free NetworkAccess clone, fresh Nym 4.0 exit  |
++-------------------------------------------------------------------------+
+```
+
+---
+
+## 3. Adversarial Attack Matrix (Automated Verification)
+
+| Attack ID | Threat / Attacker Goal | Defense Mechanism | Automated Verification |
+|---|---|---|---|
+| **A1: SSRF / Open Mixnet Proxy** | Compromised renderer or crafted URL tries to abuse Nym addon to scan `127.0.0.1`, `169.254.169.254`, `http://`, `:8443`, `user@host`, or arbitrary domains | Raw `mixnet_post` / `mixnet_fetch_bytes` / `set_zns_custom_host` are NEVER exposed in `preload.js`; Rust enforces HTTPS:443, no userinfo, no IP/localhost/`.local`, no redirects, and exact host allowlists | `zl-netutils` tests + `public/znsIdentity.test.js` + `scripts/sybyr-e2e.js` + `vectors/sybyr-vectors.json` |
+| **A2: Silent Clearnet / Nakednet Downgrade** | Nym mixnet is turned off or disconnected; app silently falls back to clearnet and leaks user IP to ZNS/Zcash.me | Rust `NetworkAccess` returns `HttpGetError::SenderExposed`; `znsIdentity.js` returns `mixnet-unavailable` unless `allowClearnet: true` is explicitly opted in; UI displays true route (`clearnet` vs `via Nym`) | `public/znsIdentity.test.js` + `scripts/sybyr-e2e.js` (SES `forbiddenFetch` spy = 0 clearnet calls) |
+| **A3: Profile Hijack / Address Spoofing / Homoglyphs** | Compromised Zcash.me profile returns a different address than ZNS, an unverified clone (`julian-1782`), or attacker tricks user with Cyrillic `а`/`е`/`о` lookalike | ZNS address is immutable source of truth; mismatch sets `verdict: "address-mismatch"` and locks `SendConfirmModal` Confirm button until explicit checkbox; **Sybyr Spoof Shield** flags Cyrillic/zero-width homoglyphs and suffixed clones | `src/utils/zns.test.ts` + `ZnsProfileCard` & `SendConfirmModal` Jest tests + `vectors/sybyr-vectors.json` |
+| **A4: Malicious Avatar / SVG XSS / Redirect Tracking** | Remote `profile_image_url` redirects to tracker IP, serves executable `<svg>`/`<html>`, or bombs memory (>256 KiB) | Avatars fetched in Rust OVER NYM (`*.supabase.co` / `*.zcash.me` only), HTTP redirects disabled, body capped at 256 KiB, magic bytes strictly validated for PNG/JPEG/WebP only (SVG/HTML/GIF rejected) | `public/znsIdentity.test.js` + `scripts/sybyr-e2e.js` + `vectors/sybyr-vectors.json` |
+| **A5: Traffic Analysis & Passive Screen Correlation** | Indexer links a batch of recipients or detects when user opens History / Messages / Address Book | Opening any screen fires **0** network calls; reverse lookup excludes own wallet UAs and `t`-addresses; batch reverse lookup & contact refresh randomize query order (Fisher-Yates shuffle) + inject 150–450 ms random jitter + fresh Nym exit per call; caches are RAM-only with TTL | `public/znsIdentity.test.js` + `znsReverse.test.ts` + `refreshZnsContacts` Jest test |
+| **A6: Supply-Chain / Theme / Lock Contention Regression** | Adding dependencies breaks LavaMoat; UI edits break `tokens.test.ts`; Nym RTT stalls `LIGHTCLIENT` | Zero new npm dependencies; `LAVAMOAT_GENERATE_POLICY=1` 0-diff gate; `tokens.test.ts` gate; lock-free `NetworkAccess` clone verified in `native/src/lock_discipline_tests.rs` | `yarn sybyr:verify` + `.github/workflows/sybyr-ci.yml` + `cargo test --manifest-path native/Cargo.toml` |
+
+---
+
+## 4. Explicit Non-Goals & Cryptographic Honesty
+
+* **No Unsigned Local JSON Petitions:** Verifying that a third party holds a shielded ZNS name or signed a shielded memo requires either an incoming viewing key (IVK) or a standardized viewing-key signature protocol (listed as a wishlist item in `buildz.cash/guides/TECHNICAL-GUIDE.md` and `appliedzcash.com/wishlist/signature-login/`). Shipping unsigned JSON petitions would create false cryptographic assurance and is intentionally excluded.
+* **Sender-Supplied Reply-To Tags (`sybyr:<name>`):** Treated strictly as an **unverified convenience hint** until the user explicitly clicks Verify / Reply to resolve `<name>.zcash` over Nym.
+* **Testnet Funds Only for Experimental Claim Flows:** In-app `ZNS:claim` minting is demonstrated and tested with Testnet TAZ on `light.zcash.me/zns-testnet` per ZBW Rule 4.6.

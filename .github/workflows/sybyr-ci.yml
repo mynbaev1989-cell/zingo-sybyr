@@ -1,0 +1,48 @@
+name: Zingo Sybyr Verification CI
+
+on:
+  push:
+    branches: [dev, "track1/*", "track2/*", "track3/*"]
+  pull_request:
+    branches: [dev]
+
+jobs:
+  sybyr-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "yarn"
+
+      - name: Verify deterministic vector checksums
+        run: |
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const data = fs.readFileSync("vectors/sybyr-vectors.json");
+            JSON.parse(data.toString("utf8"));
+            const hash = crypto.createHash("sha256").update(data).digest("hex");
+            const expected = fs.readFileSync("vectors/SHA256SUMS", "utf8").trim().split(/\s+/)[0];
+            if (hash !== expected) {
+              console.error("SHA256 mismatch:", hash, "!==", expected);
+              process.exit(1);
+            }
+            console.log("vectors/sybyr-vectors.json SHA256 verified:", hash);
+          '
+
+      - name: Install dependencies (frozen lockfile)
+        run: yarn install --frozen-lockfile --ignore-scripts
+
+      - name: Generate SwapKit placeholder secrets
+        run: node scripts/generate-swapkit-secrets.js
+
+      - name: Run unified Zingo Sybyr verification gate
+        env:
+          CI: "true"
+        run: node scripts/sybyr-verify.js

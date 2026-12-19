@@ -1,0 +1,207 @@
+{
+  "schema_version": "1.0.0",
+  "project": "zingo-sybyr",
+  "spec_ref": "docs/SYBYR_CONTRACTS.md (v2.3)",
+  "zns_claim_pricing": {
+    "annual_usd_by_length": [12480, 2720, 920, 472, 188, 112, 48, 32, 24, 18],
+    "forever_multiplier": 4,
+    "volatility_buffer_bps": 200,
+    "cases": [
+      {
+        "id": "claim_10plus_1y_testnet",
+        "name": "zingosybyr",
+        "term": "1y",
+        "zec_usd": 643.62,
+        "expected_usd": 18,
+        "expected_min_zats_with_buffer": 2852615,
+        "expected_valid": true
+      },
+      {
+        "id": "claim_10plus_forever",
+        "name": "zingosybyr",
+        "term": "forever",
+        "zec_usd": 643.62,
+        "expected_usd": 72,
+        "expected_min_zats_with_buffer": 11410460,
+        "expected_valid": true
+      },
+      {
+        "id": "claim_5char_2y",
+        "name": "sybyr",
+        "term": "2y",
+        "zec_usd": 500.0,
+        "expected_usd": 376,
+        "expected_min_zats_with_buffer": 76704000,
+        "expected_valid": true
+      },
+      {
+        "id": "claim_invalid_name_uppercase",
+        "name": "Sybyr",
+        "term": "1y",
+        "expected_valid": false,
+        "expected_reason": "invalid-name"
+      },
+      {
+        "id": "claim_invalid_name_dot",
+        "name": "sybyr.zcash",
+        "term": "1y",
+        "expected_valid": false,
+        "expected_reason": "invalid-name"
+      },
+      {
+        "id": "claim_memo_utf8_limit_exceeded",
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "term": "1y",
+        "address_length": 450,
+        "expected_valid": false,
+        "expected_reason": "memo-too-long"
+      }
+    ]
+  },
+  "ssrf_url_guard": {
+    "mixnet_post_allowed": [
+      "https://main.zcashnames.com/",
+      "https://main.zcashnames.com",
+      "https://light.zcash.me/zns-mainnet",
+      "https://light.zcash.me/zns-testnet",
+      "https://zcash.me/api/lookup/zechariah"
+    ],
+    "mixnet_post_rejected": [
+      { "url": "http://main.zcashnames.com/", "reason": "non-https" },
+      { "url": "https://main.zcashnames.com:8443/", "reason": "non-443-port" },
+      { "url": "https://user:pass@main.zcashnames.com/", "reason": "userinfo" },
+      { "url": "https://127.0.0.1/", "reason": "ip-literal" },
+      { "url": "https://169.254.169.254/latest/meta-data/", "reason": "cloud-metadata-ip" },
+      { "url": "https://[::1]/", "reason": "ipv6-loopback" },
+      { "url": "https://localhost/zns", "reason": "localhost" },
+      { "url": "https://printer.local/zns", "reason": "dot-local" },
+      { "url": "https://evil.example.com/", "reason": "host-not-allowlisted" },
+      { "url": "https://main.zcashnames.com.evil.com/", "reason": "suffix-spoof" }
+    ],
+    "mixnet_fetch_bytes_allowed": [
+      "https://zcash.me/avatar.png",
+      "https://cdn.zcash.me/p/zechariah.webp",
+      "https://fpwrazvgrmatlajjzdiq.supabase.co/storage/v1/object/public/avatars/zechariah.jpg"
+    ],
+    "mixnet_fetch_bytes_rejected": [
+      { "url": "https://evil.com/tracker.png", "reason": "host-not-allowlisted" },
+      { "url": "https://supabase.co.evil.com/a.png", "reason": "suffix-spoof" },
+      { "url": "http://zcash.me/avatar.png", "reason": "non-https" },
+      { "url": "https://zcash.me:8080/avatar.png", "reason": "non-443-port" },
+      { "url": "https://10.0.0.1/avatar.png", "reason": "ip-literal" }
+    ]
+  },
+  "avatar_magic_bytes": {
+    "max_bytes": 262144,
+    "cases": [
+      { "id": "valid_png", "hex_prefix": "89504e470d0a1a0a0000000d49484452", "expected_mime": "image/png", "accepted": true },
+      { "id": "valid_jpeg", "hex_prefix": "ffd8ffe000104a4649460001", "expected_mime": "image/jpeg", "accepted": true },
+      { "id": "valid_webp", "hex_prefix": "52494646240000005745425056503820", "expected_mime": "image/webp", "accepted": true },
+      { "id": "reject_svg_xml", "hex_prefix": "3c73766720786d6c6e733d22", "expected_mime": null, "accepted": false },
+      { "id": "reject_html", "hex_prefix": "3c21444f43545950452068746d6c3e", "expected_mime": null, "accepted": false },
+      { "id": "reject_gif", "hex_prefix": "47494638396101000100", "expected_mime": null, "accepted": false }
+    ]
+  },
+  "spoof_shield": {
+    "cases": [
+      {
+        "id": "clean_ascii_verified_match",
+        "input": "zechariah.zcash",
+        "zns_address": "u1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile_username": "zechariah",
+        "profile_address": "u1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile_address_verified": true,
+        "expected_homoglyph": false,
+        "expected_suffixed_clone": false,
+        "expected_mismatch": false,
+        "expected_verdict": "verified-match"
+      },
+      {
+        "id": "attack_a3_address_mismatch_locks_send",
+        "input": "zechariah.zcash",
+        "zns_address": "u1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile_username": "zechariah",
+        "profile_address": "u1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "profile_address_verified": true,
+        "expected_homoglyph": false,
+        "expected_suffixed_clone": false,
+        "expected_mismatch": true,
+        "expected_verdict": "address-mismatch"
+      },
+      {
+        "id": "cyrillic_homoglyph_a",
+        "input": "\u0430lmatymeetup.zcash",
+        "expected_homoglyph": true
+      },
+      {
+        "id": "cyrillic_homoglyph_o_e",
+        "input": "z\u0435ch\u0430riah.zcash",
+        "expected_homoglyph": true
+      },
+      {
+        "id": "zero_width_space_injection",
+        "input": "julian\u200b.zcash",
+        "expected_homoglyph": true
+      },
+      {
+        "id": "unverified_suffixed_clone",
+        "input": "julian.zcash",
+        "profile_username": "julian-1782",
+        "profile_address_verified": false,
+        "expected_suffixed_clone": true
+      }
+    ]
+  },
+  "reply_to_memo": {
+    "cases": [
+      {
+        "id": "valid_multiline",
+        "memo": "sybyr:almatymeetup\nThanks for the coffee!",
+        "expected_handle": "almatymeetup",
+        "expected_body": "Thanks for the coffee!"
+      },
+      {
+        "id": "valid_single_line",
+        "memo": "sybyr:zechariah",
+        "expected_handle": "zechariah",
+        "expected_body": ""
+      },
+      {
+        "id": "plain_memo_no_tag",
+        "memo": "Regular shielded message",
+        "expected_handle": null,
+        "expected_body": "Regular shielded message"
+      },
+      {
+        "id": "invalid_uppercase_tag",
+        "memo": "sybyr:AlmatyMeetup\nhi",
+        "expected_handle": null,
+        "expected_body": "sybyr:AlmatyMeetup\nhi"
+      },
+      {
+        "id": "invalid_dot_in_tag",
+        "memo": "sybyr:alice.zcash\nhi",
+        "expected_handle": null,
+        "expected_body": "sybyr:alice.zcash\nhi"
+      }
+    ]
+  },
+  "reverse_lookup_filter": {
+    "own_addresses": [
+      "utest1ownwalletaddress000000000000000000000000000000"
+    ],
+    "transfers": [
+      { "kind": "sent", "address": "utest1externalrecipient111111111111111111111111111" },
+      { "kind": "sent", "address": "utest1ownwalletaddress000000000000000000000000000000" },
+      { "kind": "received", "address": "utest1senderaddress2222222222222222222222222222222" },
+      { "kind": "sent", "address": "tmTransparentAddr333333333333333333" },
+      { "kind": "sent", "address": "t1MainnetTransparent4444444444444444" },
+      { "kind": "sent", "address": "u1mainnetexternal55555555555555555555555555555555" },
+      { "kind": "sent", "address": "utest1externalrecipient111111111111111111111111111" }
+    ],
+    "expected_eligible_uas": [
+      "utest1externalrecipient111111111111111111111111111",
+      "u1mainnetexternal55555555555555555555555555555555"
+    ]
+  }
+}
