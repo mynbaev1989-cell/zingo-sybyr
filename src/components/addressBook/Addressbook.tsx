@@ -414,7 +414,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
   const refreshContacts = async () => {
     setRefreshingZns(true);
     try {
-      const result = await refreshZnsContacts(addressBook, currentChain);
+      const result = await refreshZnsContacts(refreshableZnsContacts, currentChain);
       setZnsRefreshReview(result);
     } finally {
       setRefreshingZns(false);
