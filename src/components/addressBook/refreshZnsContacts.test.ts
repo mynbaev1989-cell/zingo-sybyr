@@ -1,7 +1,7 @@
 import { AddressBookEntryClass, ServerChainNameEnum } from "../appstate";
+import { refreshZnsContacts } from "./refreshZnsContacts";
 
 jest.mock("../../electronBridge");
-import { refreshZnsContacts } from "./refreshZnsContacts";
 
 describe("refreshZnsContacts", () => {
   const chain = ServerChainNameEnum.mainChainName;
