@@ -253,7 +253,7 @@ it.each([true, false])("verifies the registration and respects the rename choice
   expect(rename).not.toHaveBeenCalled();
   fireEvent.click(verify);
   expect(await screen.findByText(/Registration verified/)).toBeInTheDocument();
-  expect(invoke).toHaveBeenLastCalledWith("zns:resolve", quote.name, "test");
+  expect(invoke).toHaveBeenLastCalledWith("zns:resolve", quote.name, "test", { fresh: true });
   expect(native.check_my_address).toHaveBeenCalledTimes(2);
   expect(rename.mock.calls).toEqual(optIn ? [[7, "zingosybyr.zcash"]] : []);
 });
@@ -277,7 +277,11 @@ it("does not reuse a confirmed payment that predates this draft", async () => {
 });
 
 it("blocks starting a duplicate claim while a matching payment is still in flight", async () => {
-  openClaim({ valueTransfers: [{ ...payment, status: "mempool" } as ValueTransferClass] });
+  openClaim({
+    valueTransfers: [
+      { ...payment, status: "mempool", memos: ["ZNS:claim:2y:zingosybyr:utest1otheraddr"] } as ValueTransferClass,
+    ],
+  });
   check();
   expect(await screen.findByText(/already in flight/i)).toBeInTheDocument();
   expect(invoke).not.toHaveBeenCalled();

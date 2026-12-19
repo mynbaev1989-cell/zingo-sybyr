@@ -79,11 +79,17 @@ function wantsClearnet(opts) {
 }
 
 // Host checks shared by the custom resolver URL and avatar URLs. Rust repeats
-// them (it is the real boundary); this copy keeps a bad URL from ever leaving JS.
+// them (it is the real boundary); this copy mirrors Rust's LDH + TLD checks so
+// bad URLs (trailing dots, .local/.internal/.arpa, hex TLDs) never leave JS.
 function isPublicDnsHost(hostname) {
-  if (!hostname || hostname.startsWith("[") || /^[0-9.]+$/.test(hostname)) return false;
-  if (hostname === "localhost" || hostname.endsWith(".localhost") || hostname.endsWith(".local")) return false;
-  return hostname.includes(".");
+  if (!hostname || hostname.endsWith(".") || hostname.startsWith(".") || hostname.startsWith("[")) return false;
+  if (/^[0-9.]+$/.test(hostname)) return false;
+  const labels = hostname.toLowerCase().split(".");
+  if (labels.length < 2) return false;
+  if (labels.some((l) => !l || l.length > 63 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(l))) return false;
+  const tld = labels[labels.length - 1];
+  if (tld === "localhost" || tld === "local" || tld === "internal" || tld === "arpa") return false;
+  return tld.length >= 2 && (/^[a-z]+$/.test(tld) || tld.startsWith("xn--"));
 }
 
 function parseStrictHttps(raw) {
@@ -107,7 +113,9 @@ function validateResolverUrl(raw) {
 }
 
 function isAvatarHost(hostname) {
-  return hostname === "zcash.me" || hostname.endsWith(".zcash.me") || hostname.endsWith(".supabase.co");
+  if (!isPublicDnsHost(hostname)) return false;
+  const lower = hostname.toLowerCase();
+  return lower === "zcash.me" || lower.endsWith(".zcash.me") || lower.endsWith(".supabase.co");
 }
 
 // PNG / JPEG / WebP only, by content rather than by the server's Content-Type:
@@ -125,11 +133,20 @@ function claimUsd(name, term) {
   return term === "forever" ? annual * FOREVER_MULTIPLIER : annual * Number(term.slice(0, -1));
 }
 
-// Integer math in cents so the +2% buffer does not pick up float noise.
+// Integer BigInt math in cents so the +2% buffer never overflows or returns Infinity.
 function claimZats(usd, zecUsd) {
   if (!(typeof zecUsd === "number" && Number.isFinite(zecUsd) && zecUsd > 0)) return null;
   const cents = Math.round(zecUsd * 100);
-  return Math.ceil((usd * 1e8 * BUFFER_PERCENT) / cents);
+  if (!Number.isSafeInteger(cents) || cents <= 0) return null;
+  const num = BigInt(usd) * 100000000n * BigInt(BUFFER_PERCENT);
+  const den = BigInt(cents);
+  const zats = (num + den - 1n) / den;
+  return zats <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(zats) : null;
+}
+
+function safeRttMs(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
 function fisherYates(items, randomInt) {
@@ -182,10 +199,16 @@ function createZnsIdentity(deps) {
   const resolveCache = new Map();
   const reverseCache = new Map();
   const viewingKeys = { main: null, test: null };
-  // Read lazily: electron-settings is not touched until the first ZNS call.
+  let resolverEpoch = 0;
+  // Read lazily and re-validate persisted config: store tampering must not bypass URL checks.
   let custom;
   function customResolver() {
-    if (custom === undefined) custom = (store && store.get(STORE_KEY)) || null;
+    if (custom === undefined) {
+      const saved = store && store.get(STORE_KEY);
+      const savedChain = saved && chainOf(saved.chain);
+      const savedUrl = saved && typeof saved.url === "string" ? validateResolverUrl(saved.url) : null;
+      custom = savedChain && savedUrl ? { url: savedUrl.href.replace(/\/$/, ""), chain: savedChain } : null;
+    }
     return custom;
   }
 
@@ -211,9 +234,27 @@ function createZnsIdentity(deps) {
     const started = now();
     try {
       const res = await clearnetFetch(url, { ...init, redirect: "error", signal: controller.signal });
-      const body = Buffer.from(await res.arrayBuffer());
-      if (body.length > maxBytes) throw new ZnsError("network", "response too large");
-      return { status: res.status, body, rttMs: now() - started, route: "clearnet" };
+      let body;
+      if (res.body && typeof res.body.getReader === "function") {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let total = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > maxBytes) {
+            controller.abort();
+            throw new ZnsError("network", "response too large");
+          }
+          chunks.push(Buffer.from(value));
+        }
+        body = Buffer.concat(chunks, total);
+      } else {
+        body = Buffer.from(await res.arrayBuffer());
+        if (body.length > maxBytes) throw new ZnsError("network", "response too large");
+      }
+      return { status: res.status, body, rttMs: safeRttMs(now() - started), route: "clearnet" };
     } catch (e) {
       throw e instanceof ZnsError ? e : new ZnsError("network", e && e.message);
     } finally {
@@ -247,8 +288,10 @@ function createZnsIdentity(deps) {
     } catch {
       throw new ZnsError("network", "invalid JSON");
     }
+    if (!json || typeof json !== "object" || Array.isArray(json)) throw new ZnsError("network", "invalid JSON-RPC");
     if (json.error) throw new ZnsError("network", "rpc error");
-    return { result: json.result, route: res.route, rttMs: Number(res.rttMs) || 0 };
+    if (!Object.prototype.hasOwnProperty.call(json, "result")) throw new ZnsError("network", "missing result");
+    return { result: json.result, route: res.route, rttMs: safeRttMs(res.rttMs) };
   }
 
   // Mainnet failover: try each endpoint in order on a network error. A missing
@@ -273,7 +316,7 @@ function createZnsIdentity(deps) {
       const raw = JSON.parse(await nativeCall("mixnet_fetch_bytes", url, maxBytes, REQUEST_TIMEOUT_MS));
       const body = Buffer.from(String(raw.body_base64 ?? ""), "base64");
       if (body.length > maxBytes) throw new ZnsError("network", "response too large");
-      return { status: raw.status, body, rttMs: Number(raw.rtt_ms) || 0, route: "nym" };
+      return { status: raw.status, body, rttMs: safeRttMs(raw.rtt_ms), route: "nym" };
     } catch (e) {
       if (e instanceof ZnsError && e.reason !== "mixnet-unavailable") throw e;
       const unavailable = e instanceof ZnsError || isMixnetUnavailable(e);
@@ -288,11 +331,17 @@ function createZnsIdentity(deps) {
     const c = chainOf(chain);
     if (!c) return { ok: false, reason: "unsupported-chain", route: "nym" };
     const key = `${c}:${name}`;
-    const hit = resolveCache.get(key);
+    const hit = opts && opts.fresh === true ? null : resolveCache.get(key);
     if (hit && hit.expires > now()) return { ...hit.value, route: "cache", rttMs: 0 };
+    const epoch = resolverEpoch;
     try {
       const { result, route, rttMs, endpoint } = await rpc(c, "resolve", { query: name, with_proof: true }, opts);
-      if (!result || typeof result.address !== "string") return { ok: false, reason: "not-found", route };
+      if (result === null) {
+        return { ok: false, reason: "not-found", route };
+      }
+      if (!result || typeof result.address !== "string" || !UA_RE[c].test(result.address)) {
+        return { ok: false, reason: "network", route };
+      }
       const value = { ok: true, address: result.address, route, rttMs, endpoint };
       if (typeof result.txid === "string") value.txid = result.txid;
       if (typeof result.height === "number") value.height = result.height;
@@ -300,14 +349,18 @@ function createZnsIdentity(deps) {
       if (expiresAt) value.expiresAt = expiresAt;
       if (result.proof) {
         try {
-          value.proofVerified = verifyProof(c, result) === true;
+          const validShape =
+            typeof result.proof === "object" &&
+            (!result.proof.path || (Array.isArray(result.proof.path) && result.proof.path.length <= 64));
+          value.proofVerified = validShape && verifyProof(c, result) === true;
         } catch {
           value.proofVerified = false;
         }
       }
-      // Clearnet answers are not cached: a later Nym call must not show "cache"
-      // for data that came in the clear.
-      if (route === "nym") resolveCache.set(key, { value, expires: now() + RESOLVE_TTL_MS });
+      // Never cache clearnet answers, failed proofs, or responses that raced across a resolver change.
+      if (route === "nym" && value.proofVerified !== false && epoch === resolverEpoch) {
+        resolveCache.set(key, { value, expires: now() + RESOLVE_TTL_MS });
+      }
       return value;
     } catch (e) {
       return { ok: false, reason: e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network", route: "nym" };
@@ -332,10 +385,12 @@ function createZnsIdentity(deps) {
     // History order or the click time from the sequence of lookups.
     for (const address of fisherYates(pending, randomInt)) {
       await sleep(JITTER_MIN_MS + randomInt(JITTER_MAX_MS - JITTER_MIN_MS + 1));
+      const epoch = resolverEpoch;
       try {
         const { result, route, rttMs } = await rpc(c, "resolve", { query: address }, opts);
         const names = (Array.isArray(result) ? result : [])
-          .filter((r) => r && typeof r.name === "string" && r.address === address)
+          .filter((r) => r && typeof r.name === "string" && NAME_RE.test(r.name) && r.address === address)
+          .slice(0, 50)
           .map((r) => {
             const entry = { name: r.name };
             if (typeof r.txid === "string") entry.txid = r.txid;
@@ -345,7 +400,9 @@ function createZnsIdentity(deps) {
             return entry;
           });
         const value = { names, route, rttMs };
-        if (route === "nym") reverseCache.set(`${c}:${address}`, { value, expires: now() + REVERSE_TTL_MS });
+        if (route === "nym" && epoch === resolverEpoch) {
+          reverseCache.set(`${c}:${address}`, { value, expires: now() + REVERSE_TTL_MS });
+        }
         results[address] = value;
       } catch (e) {
         return { ok: false, reason: e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network" };
@@ -411,7 +468,9 @@ function createZnsIdentity(deps) {
     let verdict = "zns-only";
     if (addressMismatch) verdict = "address-mismatch";
     else if (res.route === "clearnet") verdict = "clearnet-warning";
-    else if (znsAddress !== null && p.addressVerified && !p.isSuffixedClone) verdict = "verified-match";
+    else if (znsAddress !== null && p.addressVerified && !p.isSuffixedClone && p.username.toLowerCase() === name) {
+      verdict = "verified-match";
+    }
     return { ok: true, profile: p, addressMismatch, verdict, route: res.route, rttMs: res.rttMs };
   }
 
@@ -425,19 +484,21 @@ function createZnsIdentity(deps) {
     const memo = `ZNS:claim:${term}:${name}:${address}`;
     if (Buffer.byteLength(memo, "utf8") > MEMO_MAX_BYTES) return { ok: false, reason: "memo-too-long" };
     try {
-      // Казначейский адрес берём только у встроенных эндпоинтов, чтобы свой resolver не смог подменить получателя.
+      // Always fetch both treasury_address and availability strictly from built-in endpoints
+      // so a custom resolver can neither redirect claim funds nor spoof availability for a taken name.
       const status = await rpc(c, "status", {}, opts, true);
       const treasury = status.result && status.result.treasury_address;
       // Always the live treasury, never the SDK's hard-coded registryAddress.
       if (typeof treasury !== "string" || !UA_RE[c].test(treasury)) return { ok: false, reason: "network" };
       rememberViewingKey(c, status.result);
-      const found = await rpc(c, "resolve", { query: name }, opts);
+      const found = await rpc(c, "resolve", { query: name }, opts, true);
+      if (found.result !== null && typeof found.result !== "object") return { ok: false, reason: "network" };
       const usdPrice = claimUsd(name, term);
       const zecUsd = opts && opts.zecUsdPrice;
       return {
         ok: true,
         name,
-        available: !found.result,
+        available: found.result === null,
         treasuryAddress: treasury,
         memo,
         term,
@@ -468,7 +529,7 @@ function createZnsIdentity(deps) {
       if (viewingKeys[c]) out.viewingKey = viewingKeys[c];
       return out;
     } catch (e) {
-      return { ok: false, endpoint: endpointsFor(c)[0], rttMs: now() - started, error: e.reason || "network" };
+      return { ok: false, endpoint: endpointsFor(c)[0], rttMs: safeRttMs(now() - started), error: e.reason || "network" };
     }
   }
 
@@ -493,8 +554,14 @@ function createZnsIdentity(deps) {
       } catch {
         // Clearing JS state is enough to stop using the host.
       }
-      custom = null;
-      if (store) store.set(STORE_KEY, null);
+      if (!custom || custom.chain === c) {
+        custom = null;
+        if (store) store.set(STORE_KEY, null);
+      }
+      resolverEpoch += 1;
+      resolveCache.clear();
+      reverseCache.clear();
+      viewingKeys[c] = null;
       return { ok: true, customUrl: null };
     }
     const url = validateResolverUrl(rawUrl);
@@ -506,8 +573,10 @@ function createZnsIdentity(deps) {
       return { ok: false, reason: "native-rejected" };
     }
     custom = { url: clean, chain: c };
+    resolverEpoch += 1;
     resolveCache.clear();
     reverseCache.clear();
+    viewingKeys[c] = null;
     if (store) store.set(STORE_KEY, custom);
     return { ok: true, customUrl: clean };
   }

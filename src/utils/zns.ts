@@ -1,8 +1,8 @@
-// Zcash Names Service (ZNS) — renderer-side client.
+// Zcash Name Service (ZNS) — renderer-side client.
 //
-// The actual network call is made by the main process via the "zns:resolve"
-// IPC handler (which uses the `zcashname-sdk` package). The renderer cannot
-// do it directly because:
+// All network calls run in the main process via "zns:*" IPC handlers routed
+// through in-process Nym 4.0 (public/znsIdentity.js). The renderer cannot
+// contact external hosts directly because:
 //   - the production CSP forbids `connect-src` to external hosts
 //   - cross-origin fetch from `file://` is blocked by CORS
 //   - MAS / Flatpak sandboxes grant network at the app level (main process)
@@ -139,15 +139,23 @@ export async function resolveZnsAlias(
       : { ok: false, reason: "not-found", route: "cache" };
   }
 
-  const result: ZnsResolveResult = await (allowClearnet === undefined
+  const ipcOpts: { allowClearnet?: boolean; fresh?: boolean } = {};
+  if (allowClearnet !== undefined) ipcOpts.allowClearnet = allowClearnet;
+  if (fresh) ipcOpts.fresh = true;
+  const result: ZnsResolveResult = await (Object.keys(ipcOpts).length === 0
     ? ipcRenderer.invoke("zns:resolve", bare, chain)
-    : ipcRenderer.invoke("zns:resolve", bare, chain, { allowClearnet }));
+    : ipcRenderer.invoke("zns:resolve", bare, chain, ipcOpts));
 
-  // Cache successful resolutions and not-found (negative caching), but NOT
-  // network / unsupported-chain errors — those should retry next call.
-  if (result?.ok) {
+  // Reject failed Merkle proofs rather than treating them as valid or caching them.
+  if (result?.ok && result.proofVerified === false) {
+    return { ok: false, reason: "network", route: result.route };
+  }
+
+  // Cache Nym resolutions and not-found answers, but NEVER clearnet answers
+  // or transient network errors so route provenance stays honest.
+  if (result?.ok && result.route !== "clearnet") {
     cache.set(cacheKey, { address: result.address, expiresAt: Date.now() + CACHE_TTL_MS });
-  } else if (result?.reason === "not-found") {
+  } else if (result && !result.ok && result.reason === "not-found" && result.route !== "clearnet") {
     cache.set(cacheKey, { address: null, expiresAt: Date.now() + CACHE_TTL_MS });
   }
 
@@ -179,7 +187,7 @@ export async function lookupZcashMeProfile(
 
   try {
     const result = (await ipcRenderer.invoke("zns:profile", bare, chain, { znsAddress })) as ZnsProfileResult;
-    if (result?.ok) {
+    if (result?.ok && result.route !== "clearnet") {
       profileCache.set(key, { result, expiresAt: Date.now() + CACHE_TTL_MS });
     }
     return result ?? { ok: false, reason: "network", route: "nym" };
@@ -187,6 +195,12 @@ export async function lookupZcashMeProfile(
     // A missing or unavailable IPC handler must never trigger a renderer fetch.
     return { ok: false, reason: "network", route: "nym" };
   }
+}
+
+/** Drop all renderer-side ZNS and profile cache entries (e.g. after changing resolver). */
+export function clearZnsRendererCache(): void {
+  cache.clear();
+  profileCache.clear();
 }
 
 export function _clearZnsProfileCacheForTests(): void {

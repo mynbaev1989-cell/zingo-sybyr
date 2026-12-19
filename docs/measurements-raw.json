@@ -63,7 +63,7 @@
       "okRuns": 4,
       "metrics": {
         "min": 1735,
-        "median": 3127,
+        "median": 2841,
         "p95": 7113,
         "max": 7113,
         "runs": [

@@ -6,6 +6,7 @@ import RPC from "../../../rpc/rpc";
 import TextField from "../../ui/TextField";
 import { ipcRenderer, native } from "../../../electronBridge";
 import { ContextApp } from "../../../context/ContextAppState";
+import { clearZnsRendererCache } from "../../../utils/zns";
 import { useCopy } from "../../common/useCopy";
 import {
   DoctorDirect,
@@ -265,6 +266,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
     try {
       const saved = await ipcRenderer.invoke("zns:setResolverUrl", value, chain);
       if (!saved?.ok) throw new Error();
+      clearZnsRendererCache();
       doctor.clearProbe();
       setUrl(saved.customUrl ?? "");
       setConfig({ chain, customUrl: saved.customUrl, viewingKey: null });

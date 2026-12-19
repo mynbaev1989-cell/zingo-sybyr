@@ -95,6 +95,20 @@ describe("transaction with short memo", () => {
     expect(tx.memo).toBe(claimMemo);
   });
 
+  it("never attaches Reply-To memos to transparent or TEX recipients in single or mixed batches", () => {
+    const result = recipientsToSendManyJSON(
+      [
+        { to: "t1Transparent00000000000000000000000", amount: 1, memo: "", memoReplyTo: "" } as ToAddrClass,
+        { to: "tex1transparentonly00000000000000000", amount: 1, memo: "", memoReplyTo: "" } as ToAddrClass,
+        { to: "u1shielded0000000000000000000000000", amount: 1, memo: "hi", memoReplyTo: "" } as ToAddrClass,
+      ],
+      "sybyr:alice",
+    );
+    expect(result[0].memo).toBeUndefined();
+    expect(result[1].memo).toBeUndefined();
+    expect(result[2].memo).toBe("sybyr:alice\nhi");
+  });
+
   it("handles memo at exactly 512 bytes without splitting", () => {
     const memo = "a".repeat(512);
     const result = getSendManyJSON(makePageState({ memo }));

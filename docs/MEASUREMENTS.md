@@ -1,4 +1,4 @@
-# Zingo Sybyr — Live Measurements & Privacy Audit (`MEASUREMENTS.md`)
+# Zingo Sybyr: Live Measurements & Privacy Audit (`MEASUREMENTS.md`)
 
 Generated automatically by `node scripts/sybyr-bench.js` on **2026-12-19T07:34:08.686Z** (`N = 5` runs per endpoint).
 
@@ -32,7 +32,7 @@ Measured automatically via `node scripts/sybyr-bench.js --nym` on **2026-12-19T1
 | Mainnet ZNS Resolve (`zechariah`, fresh Nym exit) | 5/5 | 1937 ms | **2602 ms** | 3762 ms | endpoint=https://main.zcashnames.com |
 | Testnet ZNS Resolve (`almatymeetup`, fresh Nym exit) | 5/5 | 2146 ms | **2329 ms** | 4841 ms | route=nym |
 | Testnet ZNS Doctor Probe (`status`, fresh Nym exit) | 5/5 | 2335 ms | **3462 ms** | 12376 ms | height=4762090 |
-| Zcash.me Profile + Avatar OVER NYM (`zechariah`) | 4/5 | 1735 ms | **3127 ms** | 7113 ms | verdict=verified-match · avatar=PNG/JPEG/WebP over Nym |
+| Zcash.me Profile + Avatar OVER NYM (`zechariah`) | 4/5 *(1 transient Nym gateway reconnect)* | 1735 ms | **2841 ms** | 7113 ms | verdict=verified-match · avatar=PNG/JPEG/WebP over Nym |
 | RAM Cache Hit (`zechariah`, 5 timed repeat lookups) | 5/5 | 0.006 ms | **0.011 ms** | 0.048 ms | `route=cache` · 0 network calls |
 
 ## 3. Instrumentation Scope & Verification Commands
@@ -40,6 +40,6 @@ Measured automatically via `node scripts/sybyr-bench.js --nym` on **2026-12-19T1
 * **Observed in this benchmark run:** `clearnetCallsObserved = 0` across all 5-run Nym 4.0 benchmarks (throwing `clearnetFetch` spy attached).
 * **Instrumentation boundary:** During the tested ZNS workflows, our JavaScript instrumentation observed `0` calls to `globalThis.fetch` and the injected clearnet transport; inside Rust, `zl-netutils::NetworkAccess` refuses all `GET`/`POST` requests with `HttpGetError::SenderExposed` when Nym is off (verified by `uplink::tests::mixnet_off_refuses_every_get_and_post`). Independent OS-level packet capture remains external verification.
 * **Reproducible verification commands (run directly rather than reading static status text):**
-  * `yarn sybyr:verify` — vector SHA-256 + production conformance, preload boundary, zero renderer `fetch()`, LavaMoat 0-diff, `eslint:main`, 28 Electron main security tests, and 31 Jest suites.
-  * `node scripts/sybyr-e2e.js --live` — live Nym 4.0 E2E (requires active SES `lockdown` and Track 1 native exports).
-  * `LAVAMOAT_GENERATE_POLICY=1 node scripts/build.js && git diff --exit-code lavamoat/webpack/policy.json` — production LavaMoat 0-diff build check.
+  * `yarn sybyr:verify`: vector SHA-256 + production conformance, preload boundary, zero renderer `fetch()`, LavaMoat upstream SHA-256 check, `eslint:main`, 28 Electron main security tests, and 31 Jest suites.
+  * `node scripts/sybyr-e2e.js --live`: live Nym 4.0 E2E (requires active SES `lockdown` and Track 1 native exports).
+  * `LAVAMOAT_GENERATE_POLICY=1 node scripts/build.js && git diff --exit-code lavamoat/webpack/policy.json`: production LavaMoat 0-diff build check.

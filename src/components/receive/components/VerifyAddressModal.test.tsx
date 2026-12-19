@@ -63,7 +63,7 @@ it("checks a resolved name against the native wallet keys", async () => {
   typeAndVerify("alma.zcash");
   expect(screen.getByRole("button", { name: "Verify via Nym" })).toBeInTheDocument();
   expect(await screen.findByText(/^This address belongs to this wallet/)).toBeInTheDocument();
-  expect(ipcRenderer.invoke).toHaveBeenLastCalledWith("zns:resolve", "alma", "test");
+  expect(ipcRenderer.invoke).toHaveBeenLastCalledWith("zns:resolve", "alma", "test", { fresh: true });
   expect(native.check_my_address).toHaveBeenCalledWith("utest1mine");
   expect(screen.getByText("via Nym · 1.1s")).toBeInTheDocument();
 });
@@ -86,6 +86,6 @@ it("accepts mixed-case .zcash and .zec aliases", async () => {
   showNameCheck();
   typeAndVerify("ZingoSybyr.ZEC");
   expect(await screen.findByText(/^This address belongs to this wallet/)).toBeInTheDocument();
-  expect(ipcRenderer.invoke).toHaveBeenLastCalledWith("zns:resolve", "zingosybyr", "test");
+  expect(ipcRenderer.invoke).toHaveBeenLastCalledWith("zns:resolve", "zingosybyr", "test", { fresh: true });
   expect(native.check_my_address).toHaveBeenCalledWith("utest1mine");
 });

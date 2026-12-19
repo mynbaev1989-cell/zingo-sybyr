@@ -26,7 +26,7 @@ export async function resolvePrivateName(name: string, chain: string) {
   // В старом клиенте zns:resolve работает напрямую. Проверяем поддержку нового IPC без передачи имени.
   const config = await ipcRenderer.invoke("zns:getResolverConfig", chain);
   if (config?.chain !== chain) throw new Error("Private resolver unavailable");
-  const result: Resolution = await ipcRenderer.invoke("zns:resolve", name, chain);
+  const result: Resolution = await ipcRenderer.invoke("zns:resolve", name, chain, { fresh: true });
   if (
     !result.ok ||
     !matchesChain(result.address, chain) ||
@@ -102,10 +102,17 @@ export function useZnsReverse(transfers: readonly Transfer[]) {
     setLabels(new Map());
     try {
       const found = new Map<string, string>();
+      // Shuffle candidates before chunking into batches of 20 so coarse
+      // chronological buckets from History order are not leaked across batches.
+      const shuffled = candidates.slice();
+      for (let i = shuffled.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
       // Полный список своих адресов может ещё загружаться. Проверяем по ключам локально.
-      for (let start = 0; start < candidates.length; start += 20) {
+      for (let start = 0; start < shuffled.length; start += 20) {
         const external: string[] = [];
-        for (const address of candidates.slice(start, start + 20)) {
+        for (const address of shuffled.slice(start, start + 20)) {
           if (request !== generation.current) return;
           const ownership = JSON.parse(await native.check_my_address(address));
           if (typeof ownership?.is_wallet_address !== "boolean") throw new Error("Unknown ownership");

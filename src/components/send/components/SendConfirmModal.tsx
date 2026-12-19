@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useState } from "react";
+import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styles from "./SendConfirmModal.module.css";
 import {
@@ -14,7 +14,7 @@ import Utils from "../../../utils/utils";
 import { useCopy } from "../../common/useCopy";
 import { extractZnsName, isSameZnsAlias, lookupZcashMeProfile, type ZnsProfileResult } from "../../../utils/zns";
 import routes from "../../../constants/routes.json";
-import getSendManyJSON from "./getSendManyJSON";
+import getSendManyJSON, { canCarryReplyToMemo } from "./getSendManyJSON";
 import SendManyJsonType from "./SendManyJSONType";
 import { ipcRenderer, native } from "../../../electronBridge";
 import { showSnackbar } from "../../ui/Snackbar";
@@ -136,6 +136,11 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   /** The last step the send was seen at, which tells where it expired. */
   const [reached, setReached] = useState<SendStep>("nym");
   const [authorizing, setAuthorizing] = useState<boolean>(false);
+  const authorizingRef = useRef<boolean>(false);
+  const isOpenRef = useRef<boolean>(modalIsOpen);
+  isOpenRef.current = modalIsOpen;
+  const walletIdRef = useRef<number | undefined>(currentWallet?.id);
+  walletIdRef.current = currentWallet?.id;
   const [profileChecks, setProfileChecks] = useState<Record<number, ZnsProfileResult>>({});
   const [profileChecksForKey, setProfileChecksForKey] = useState<string>("");
   const [checkingProfiles, setCheckingProfiles] = useState<boolean>(false);
@@ -159,16 +164,20 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   const sendingTotal: number = recipientsTotal + sendFee;
 
   const currentChainName = currentWallet?.chain_name ?? ServerChainNameEnum.mainChainName;
-  // Никогда не предлагаем Reply-To поверх протокольного ZNS:claim мемо, чтобы не сломать парсер zns-mint.
-  const hasProtocolClaimMemo = recipients.some((recipient: ToAddrClass) =>
-    (recipient.memo || "").startsWith("ZNS:claim:"),
+  // Никогда не предлагаем Reply-To поверх протокольного ZNS:* мемо или если нет shielded-получателей.
+  const hasProtocolZnsMemo = recipients.some((recipient: ToAddrClass) =>
+    ((recipient.memo || "") + (recipient.memoReplyTo || "")).startsWith("ZNS:"),
   );
-  const replyToName = !hasProtocolClaimMemo && currentWallet ? extractZnsName(currentWallet.alias) : null;
+  const hasReplyToTarget = !hasProtocolZnsMemo && recipients.some(canCarryReplyToMemo);
+  const replyToName = hasReplyToTarget && currentWallet ? extractZnsName(currentWallet.alias) : null;
   const replyToTag = includeZnsReplyTo && replyToName ? `sybyr:${replyToName}` : undefined;
-  const replyToMemoTooLong = !!replyToTag && recipients.some((recipient) => {
-    const memo = (recipient.memo || "") + (recipient.memoReplyTo || "");
-    return new TextEncoder().encode(`${replyToTag}${memo ? `\n${memo}` : ""}`).length > 512;
-  });
+  const replyToMemoTooLong =
+    !!replyToTag &&
+    recipients.some((recipient) => {
+      if (!canCarryReplyToMemo(recipient)) return false;
+      const memo = (recipient.memo || "") + (recipient.memoReplyTo || "");
+      return new TextEncoder().encode(`${replyToTag}${memo ? `\n${memo}` : ""}`).length > 512;
+    });
   const profileLookupKey = JSON.stringify(
     recipients
       .filter((recipient: ToAddrClass) => !!recipient.znsAlias)
@@ -430,13 +439,27 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   // a decline leaves the review open. The send runs once: a failure is shown,
   // never retried.
   const confirmSend = async () => {
-    if (profileVerificationPending || replyToMemoTooLong || (profileMismatches.length > 0 && !acknowledgedAddressMismatch)) return;
+    if (
+      authorizingRef.current ||
+      profileVerificationPending ||
+      replyToMemoTooLong ||
+      (profileMismatches.length > 0 && !acknowledgedAddressMismatch)
+    ) {
+      return;
+    }
+    authorizingRef.current = true;
+    const walletIdAtClick = walletIdRef.current;
     setAuthorizing(true);
     let authorized: boolean = false;
     try {
       authorized = !!(await ipcRenderer.invoke("spend:authorize"));
     } finally {
+      authorizingRef.current = false;
       setAuthorizing(false);
+    }
+    // Never spend if the modal closed or the active wallet changed while waiting for OS unlock.
+    if (!isOpenRef.current || walletIdRef.current !== walletIdAtClick) {
+      return;
     }
     if (!authorized) {
       showSnackbar(t("send.not-authorized"));
@@ -530,6 +553,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     );
   } else if (view === null) {
     title = t("send.confirm-title");
+    dismissible = !authorizing;
     const single: boolean = recipients.length === 1;
     const anyChanged: boolean = recipients.some((r: ToAddrClass) => znsChecks[r.id]?.kind === "changed");
     // A name looked up again that still points where it did leaves no check.
@@ -604,14 +628,12 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
                 </div>
               ) : null;
             })}
-            <label className={styles.znsMismatchCheckbox}>
-              <input
-                type="checkbox"
-                checked={acknowledgedAddressMismatch}
-                onChange={(event) => setAcknowledgedAddressMismatch(event.target.checked)}
-              />
-              I understand the mismatch and want to send to the ZNS address shown above.
-            </label>
+            <Checkbox
+              className={styles.znsMismatchCheckbox}
+              checked={acknowledgedAddressMismatch}
+              onChange={(event) => setAcknowledgedAddressMismatch(event.target.checked)}
+              label="I understand the mismatch and want to send to the ZNS address shown above."
+            />
           </div>
         )}
 
@@ -646,7 +668,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     );
     footer = (
       <>
-        <Button variant="quiet" onClick={closeModal}>
+        <Button variant="quiet" onClick={closeModal} disabled={authorizing}>
           {t("cancel")}
         </Button>
         <Button

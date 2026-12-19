@@ -18,15 +18,15 @@ describe("refreshZnsContacts", () => {
         ? { ok: true as const, address: "u1new" }
         : { ok: true as const, address: "u1same" },
     );
-    const wait = jest.fn(async () => undefined);
+    const delay = jest.fn(async (_ms: number) => undefined);
     const result = await refreshZnsContacts([alice, bob, otherNetwork, nonZec], chain, {
       resolve: resolve as any,
-      wait,
+      wait: delay,
       random: () => 0,
     });
     expect(resolve).toHaveBeenCalledTimes(2);
     expect(resolve).toHaveBeenCalledWith(expect.any(String), chain, { fresh: true });
-    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([150, 150]);
+    expect(delay.mock.calls.map(([ms]) => ms)).toEqual([150, 150]);
     expect(result.updates).toEqual([{ entry: alice, previousAddress: "u1old", address: "u1new" }]);
     expect(result.unchanged).toBe(1);
     expect(alice.address).toBe("u1old");

@@ -62,7 +62,9 @@ function httpsRequest(urlStr, method, body) {
 
 function stats(values) {
   const sorted = [...values].sort((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)];
+  const mid = Math.floor(sorted.length / 2);
+  const median =
+    sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
   const p95 = sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)];
   return {
     min: sorted[0],
@@ -187,12 +189,20 @@ ${rows.join("\n")}
 | Zero LavaMoat policy drift | \`git diff --exit-code -- lavamoat/webpack/policy.json\` | \`0\` lines changed | Passing |
 `;
 
+  const existing = fs.existsSync(OUT_MD) ? fs.readFileSync(OUT_MD, "utf8") : "";
+  const marker = "## 2. In-Process Nym 4.0 Fresh-Exit vs RAM Cache";
+  const preservedTail =
+    existing.indexOf(marker) !== -1
+      ? existing.slice(existing.indexOf(marker))
+      : `${marker} (\`N = ${RUNS}\`)\n\nRun \`node scripts/sybyr-bench.js --nym\` with compiled \`src/native.node\` to measure in-process Nym 4.0 latency and save raw samples to \`docs/measurements-raw.json\`.\n`;
+  const finalMd = md.slice(0, md.indexOf(marker)) + preservedTail;
+
   const totalOk = results.reduce((sum, r) => sum + r.okRuns, 0);
   if (totalOk === 0) {
     throw new Error("All live benchmark requests failed (no network access?) — refusing to write empty MEASUREMENTS.md");
   }
 
-  fs.writeFileSync(OUT_MD, md, "utf8");
+  fs.writeFileSync(OUT_MD, finalMd, "utf8");
   console.log(`[sybyr-bench] Wrote ${OUT_MD}`);
 }
 
@@ -348,9 +358,9 @@ ${[mMainResolve, mTestResolve, mDoctor, mProfile].map(fmtNymRow).join("\n")}
 * **Observed in this benchmark run:** \`clearnetCallsObserved = ${clearnetCalls}\` across all ${RUNS}-run Nym 4.0 benchmarks (throwing \`clearnetFetch\` spy attached).
 * **Instrumentation boundary:** During the tested ZNS workflows, our JavaScript instrumentation observed \`0\` calls to \`globalThis.fetch\` and the injected clearnet transport; inside Rust, \`zl-netutils::NetworkAccess\` refuses all \`GET\`/\`POST\` requests with \`HttpGetError::SenderExposed\` when Nym is off (verified by \`uplink::tests::mixnet_off_refuses_every_get_and_post\`). Independent OS-level packet capture remains external verification.
 * **Reproducible verification commands (run directly rather than reading static status text):**
-  * \`yarn sybyr:verify\` — vector SHA-256 + production conformance, preload boundary, zero renderer \`fetch()\`, LavaMoat 0-diff, \`eslint:main\`, 28 Electron main security tests, and 31 Jest suites.
-  * \`node scripts/sybyr-e2e.js --live\` — live Nym 4.0 E2E (requires active SES \`lockdown\` and Track 1 native exports).
-  * \`LAVAMOAT_GENERATE_POLICY=1 node scripts/build.js && git diff --exit-code lavamoat/webpack/policy.json\` — production LavaMoat 0-diff build check.
+  * \`yarn sybyr:verify\`: vector SHA-256 + production conformance, preload boundary, zero renderer \`fetch()\`, LavaMoat upstream SHA-256 check, \`eslint:main\`, 28 Electron main security tests, and 31 Jest suites.
+  * \`node scripts/sybyr-e2e.js --live\`: live Nym 4.0 E2E (requires active SES \`lockdown\` and Track 1 native exports).
+  * \`LAVAMOAT_GENERATE_POLICY=1 node scripts/build.js && git diff --exit-code lavamoat/webpack/policy.json\`: production LavaMoat 0-diff build check.
 `;
 
     let existing = fs.existsSync(OUT_MD) ? fs.readFileSync(OUT_MD, "utf8") : "";

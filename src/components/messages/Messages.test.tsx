@@ -232,7 +232,7 @@ describe("ZNS messages", () => {
     expect(invoke).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Verify / Reply" }));
     await waitFor(() => expect(setSendTo).toHaveBeenCalledWith(expect.objectContaining({ address: "u1dest" })));
-    expect(invoke).toHaveBeenLastCalledWith("zns:resolve", "alice", "main");
+    expect(invoke).toHaveBeenLastCalledWith("zns:resolve", "alice", "main", { fresh: true });
     expect(screen.queryByTestId("vt-modal-open")).toBeNull();
   });
 

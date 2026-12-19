@@ -15,12 +15,16 @@ const shortAddress = (address: string): string =>
 const safeAvatar = (value: string | null): boolean =>
   !!value && /^data:image\/(?:png|jpeg|webp);base64,/i.test(value);
 
-// Помечаем только явные подделки (смешение латиницы и кириллицы или невидимые/bidi-символы),
-// не задевая обычные имена целиком на кириллице или латинице.
-const hasDisplayNameSpoof = (value: string | null): boolean => {
+// Flag invisible/format/bidi-isolate characters, fullwidth/math confusables, and
+// mixed Latin + confusable-script homoglyphs without flagging pure Cyrillic or
+// Latin names (including standard accents).
+const hasIdentitySpoof = (value: string | null): boolean => {
   if (!value) return false;
-  if (/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/.test(value)) return true;
-  return /[A-Za-z]/.test(value) && /[\u0400-\u04FF]/.test(value);
+  if (/[\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFE00-\uFE0F\uFEFF]|\p{Cf}/u.test(value)) {
+    return true;
+  }
+  if (/[\uFF00-\uFFEF\u{1D400}-\u{1D7FF}]/u.test(value)) return true;
+  return /[A-Za-z]/.test(value) && /[\u0370-\u03FF\u0400-\u052F\u0530-\u058F\u13A0-\u13FF]/.test(value);
 };
 
 /** Shows the ZNS recipient and the corresponding public Zcash.me profile. */
@@ -118,7 +122,7 @@ const ZnsProfileCard: React.FC<ZnsProfileCardProps> = ({ name, chain, znsAddress
           Unverified profile with a numeric suffix; its name differs from {name}.
         </div>
       )}
-      {hasDisplayNameSpoof(profile.displayName) && (
+      {(hasIdentitySpoof(profile.displayName) || hasIdentitySpoof(profile.username)) && (
         <div className={styles.warningText}>
           Display name contains mixed-script or invisible characters. Verify the ZNS address below.
         </div>

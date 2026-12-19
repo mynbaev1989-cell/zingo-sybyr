@@ -5,7 +5,7 @@
 Send shielded Zcash payments to human-readable `.zcash` names inside **Zingo PC** without exposing your IP address to name indexers or avatar hosts. Built for Zingo PC users who want to verify who they are paying before authorizing a shielded transaction.
 
 ### What changes for users
-* Pay `zechariah.zcash` or `almatymeetup.zcash` via in-process **Nym 4.0**, fixing upstream Zingo PC's clearnet `zns:resolve` leak (`public/electron.js:939`, `F-01`).
+* Pay `zechariah.zcash` or `almatymeetup.zcash` via in-process **Nym 4.0**, fixing upstream Zingo PC's clearnet `zns:resolve` leak (`upstream 70630d68:public/electron.js:939`, `F-01`).
 * Verify a recipient's Zcash.me profile and avatar over Nym with zero remote image requests from the renderer (`F-05`), blocking Cyrillic homoglyphs and address mismatches before signing.
 * Discover recipient names in shielded History and Messages on demand, refresh saved ZNS contacts in one tap, and include opt-in `sybyr:<name>` Reply-To memos.
 * Register a `.zcash` name directly inside the wallet (`zns-mint`), verify on-chain registration, and natively rename the wallet to `<name>.zcash`.
@@ -15,12 +15,12 @@ After installing dependencies with `yarn setup`:
 ```bash
 yarn sybyr:verify
 ```
-Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` (runs deterministic vector SHA-256 and production conformance, preload boundary check, zero renderer `fetch()` check, LavaMoat 0-diff check, Electron main ESLint, 28 Electron main security tests, and 31 Jest suites including `tokens.test.ts`). Live Nym 4.0 checks (`node scripts/sybyr-e2e.js --live`) require the compiled `src/native.node` addon.
+Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` (runs deterministic vector SHA-256 and production conformance, preload boundary check, zero renderer `fetch()` check, LavaMoat 0-diff check, Electron main ESLint, 34 Electron main security tests, and 31 Jest suites including `tokens.test.ts`). Live Nym 4.0 checks (`node scripts/sybyr-e2e.js --live`) require the compiled `src/native.node` addon.
 
 * **Event:** Zcash Build Weekend Kazakhstan (Dec 19 to 20, 2026)
 * **Dual Entry:** Zingo × Zcash Name Service Challenge & Category II (Identity, Access & Communication)
 * **Evidence Docs:** [Engineering Findings (`FINDINGS.md`)](FINDINGS.md) · [Privacy & Threat Model (`docs/THREAT_MODEL.md`)](docs/THREAT_MODEL.md) · [Live Measurements (`docs/MEASUREMENTS.md`)](docs/MEASUREMENTS.md) · [Raw Benchmark Samples (`docs/measurements-raw.json`)](docs/measurements-raw.json) · [Interface Contracts (`docs/SYBYR_CONTRACTS.md`)](docs/SYBYR_CONTRACTS.md) · [Deterministic Vectors (`vectors/sybyr-vectors.json`)](vectors/sybyr-vectors.json)
-* **Pinned `zingolib` Diff:** [`zingolabs/zingolib:c50a0bdf...mynbaev1989-cell/zingolib:feat/mixnet-post`](https://github.com/zingolabs/zingolib/compare/c50a0bdf1c393eca7a7b9431d723c273582206e2...mynbaev1989-cell:zingolib:feat/mixnet-post)
+* **Upstream Diffs:** [`zingolabs/zingo-pc:70630d68...mynbaev1989-cell/zingo-sybyr:dev`](https://github.com/zingolabs/zingo-pc/compare/70630d68...mynbaev1989-cell:zingo-sybyr:dev) · [`zingolabs/zingolib:c50a0bdf...mynbaev1989-cell/zingolib:feat/mixnet-post`](https://github.com/zingolabs/zingolib/compare/c50a0bdf1c393eca7a7b9431d723c273582206e2...mynbaev1989-cell:zingolib:feat/mixnet-post)
 
 ![Zingo Sybyr resolving zechariah.zcash on Mainnet with live 30 KB JPEG avatar fetched over Nym 4.0](docs/assets/sybyr-mainnet-profile-nym.png)
 
@@ -43,7 +43,7 @@ Zingo Sybyr (Kazakh *"Сыбыр"*, whisper) adds a complete private ZNS identit
 
 ### Capabilities Built
 1. **In-Process Nym 4.0 `POST` & Binary Fetch (`zingolib` + Lock-Free Neon):** Adds `NetworkAccess::post_with_timeout` and `get_with_timeout` on [`mynbaev1989-cell/zingolib` (`feat/mixnet-post`)](https://github.com/mynbaev1989-cell/zingolib/tree/feat/mixnet-post) with fresh Nym exits per call, a Rust-enforced HTTPS:443 host allowlist, zero HTTP redirects, and lock-free `NetworkAccess` cloning for all new ZNS methods so mixnet latency never blocks wallet sync (`F-02`, `F-03`). Also fixes `zl-netutils::dns` so blackholed Windows 11 Teredo IPv6 routes fail over to IPv4 DoH/DoT in `0.51 s` instead of hitting the 10 s `INDEXER_CONNECT_TIMEOUT` (`F-07`).
-2. **Recipient Verification & Sybyr Spoof Shield (Send & QuickSend):** Fetches `zcash.me/api/lookup/<name>` and recipient avatars (`*.supabase.co` / `*.zcash.me`) inside Rust over Nym (`PNG`/`JPEG`/`WebP` magic-byte verified, SVG rejected, `F-05`). ZNS remains the address source of truth. Any mismatch between ZNS and Zcash.me locks `SendConfirmModal` until explicit acknowledgement (`Attack A3`), and mixed-script/Cyrillic homoglyphs (such as `zеchariah.zcash` or spoofed profile display names) are flagged locally.
+2. **Recipient Verification & Sybyr Spoof Shield (Send & QuickSend):** Send fetches `zcash.me/api/lookup/<name>` and recipient avatars (`*.supabase.co` / `*.zcash.me`) inside Rust over Nym (`PNG`/`JPEG`/`WebP` magic-byte verified, SVG rejected, `F-05`), while both Send and QuickSend block mixed-script/Cyrillic homoglyphs locally (`zеchariah.zcash`) and run the pre-sign `SendConfirmModal` address-mismatch lock (`Attack A3`). ZNS remains the address source of truth.
 3. **Private Reverse Lookup & Opt-In Shielded Reply-To (History & Messages):** Fires **0** network requests on screen open. Clicking **Resolve names via Nym** queries only external `sent` Unified Addresses (excluding known wallet-owned UAs verified via `check_my_address` and all transparent `t`-addresses) in shuffled order with 150 to 450 ms random jitter (`Attack A5`). `SendConfirmModal` offers an opt-in `sybyr:<name>` shielded memo Reply-To (blocked on protocol `ZNS:` memos at both UI and `getSendManyJSON` serializer layers) with on-demand Nym verification in Messages.
 4. **1-Tap ZNS Address Book Refresh:** Re-checks saved `.zcash`/`.zec` contacts over Nym with shuffle + jitter and shows a diff modal before saving any changed address.
 5. **In-App `.zcash` Name Registration + Wallet Rename (`zns-mint`):** Queries live availability, built-in `treasury_address` (never overridable by a custom resolver), and +2% buffered ZEC pricing over Nym, blocks duplicate in-flight claim payments, builds the shielded `ZNS:claim:<term>:<name>:<ua>` transaction (`<= 512` UTF-8 bytes), verifies on-chain registration after confirmation, and optionally runs Zingo PC's native `renameWallet` so the wallet adopts `<name>.zcash`.
@@ -55,7 +55,7 @@ Zingo Sybyr (Kazakh *"Сыбыр"*, whisper) adds a complete private ZNS identit
 |---|---|---|
 | **In-App `ZNS:claim` + Wallet Rename** | Testnet | Registered `zingosybyr.zcash` (1y, `0.02698294 TAZ`) via Nym 4.0. Confirmed TXID: [`eb3a8618da9cee0305c83e9cb3770027a1c6a0bf22373380f659628c45bd5da4`](https://testnet.zecblock.com/transactions/eb3a8618da9cee0305c83e9cb3770027a1c6a0bf22373380f659628c45bd5da4). Received on-chain `zns-mint` receipt (`registered until 19 Dec 2027`, [ZNS Explorer](https://testnet.zcashnames.com/explorer?name=zingosybyr)), verified ownership via `check_my_address`, and natively renamed wallet to `zingosybyr.zcash`. |
 | **Shielded Payment + `sybyr:zingosybyr` Reply-To** | Testnet | Sent `0.001 TAZ` to `almatymeetup.zcash` via Nym 4.0 with opt-in `sybyr:zingosybyr` memo. Confirmed TXID: [`714a58004df4114075c5ce3bcaefed16404c1887454d4105b7162f970ea55b64`](https://testnet.zecblock.com/transactions/714a58004df4114075c5ce3bcaefed16404c1887454d4105b7162f970ea55b64). Reverse-resolved in History & Messages as `almatymeetup.zcash, almatyvoter.zcash`. |
-| **Zero-Leak Mainnet Profile + Avatar** | Mainnet | Resolved `zechariah.zcash` (`1.7 s` via Nym) and fetched its 30,643-byte JPEG avatar inside Rust over Nym 4.0 (`0` JavaScript `fetch()` or injected clearnet calls under SES `lockdown` in `scripts/sybyr-e2e.js --live`). |
+| **Zero-Leak Mainnet Profile + Avatar** | Mainnet | Resolved `zechariah.zcash` over Nym (`1.7 s` in live UI capture; `2.6 s` `N=5` median in [`MEASUREMENTS.md`](docs/MEASUREMENTS.md)) and fetched its live JPEG avatar (`30,643`-char `data:image/jpeg;base64` URI) inside Rust over Nym 4.0 (`0` JavaScript `fetch()` or injected clearnet calls under SES `lockdown` in `scripts/sybyr-e2e.js --live`). |
 
 ![Testnet Send confirmation with renamed zingosybyr.zcash wallet, opt-in Reply-To, and pre-sign ZNS re-check over Nym](docs/assets/sybyr-testnet-replyto-confirm.png)
 
@@ -76,7 +76,12 @@ Zingo Sybyr (Kazakh *"Сыбыр"*, whisper) adds a complete private ZNS identit
 | **Receive Screen Name Check** | User IP address; 0 network calls on screen open | Receive permits submitting a single user-selected wallet Unified Address through Nym only after explicit click ("Check my ZNS name") |
 | **Zcash.me Profiles & Avatars** | User IP address (`*.supabase.co` is never contacted by the renderer) | Profile JSON and avatar bytes are fetched inside Rust over Nym; the renderer receives only a validated `data:` URI |
 | **Shielded Claims & Reply-To Memos** | Sender, amount, and memo plaintext on-chain | Encrypted in the Zcash shielded pool; only the recipient (or the `zns-mint` treasury viewing key for `ZNS:claim`) can decrypt the memo. Registering a ZNS name publicly associates the chosen Unified Address with that name on-chain |
-| **Clearnet Fail-Closed Default** | No silent downgrade when Nym is off (`HttpGetError::SenderExposed`) | Clearnet is used only on explicit opt-in, and the UI displays `clearnet` (warning tone) instead of `via Nym` |
+| **Clearnet Fail-Closed Default** | No silent downgrade when Nym is off (`HttpGetError::SenderExposed`) | All renderer UI flows are strictly Nym-only fail-closed; the Electron IPC contract supports explicit per-call `allowClearnet: true` (never cached), and UI surfaces a warning tone if `clearnet` is ever returned |
+
+### Trust Boundary
+* **Trusted:** The local OS/device, the compiled Rust `zingolib`/Nym 4.0 client, and the honesty of the built-in ZNS endpoints until live indexers include `with_proof` Merkle proofs (`F-04`).
+* **Untrusted:** Renderer JavaScript (confined by SES `lockdown`, strict CSP, and LavaMoat), `zcash.me` profile payloads and `*.supabase.co` avatar bytes, sender-supplied `sybyr:<name>` Reply-To tags, individual Nym entry/exit nodes, and any user-configured custom ZNS resolver (blocked from supplying `treasury_address` during name claims).
+* **Out of Scope / Residual:** Compromised local OS, global passive timing correlation across mixnet traffic, the public on-chain address binding inherent to registering a `.zcash` name, and upstream non-ZNS direct routes (SwapKit and non-USD fiat rates, as documented in `MixnetModal`).
 
 Full Attack A1 to A6 proofs live in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md); verified upstream findings `F-01` to `F-07` live in [`FINDINGS.md`](FINDINGS.md).
 
@@ -137,7 +142,7 @@ node scripts/sybyr-e2e.js --live
 # Multi-run (N=5) Nym 4.0 latency measurements -> docs/MEASUREMENTS.md + docs/measurements-raw.json
 node scripts/sybyr-bench.js --nym
 
-# Full repository Jest suite (182 suites, 2,213 tests)
+# Full repository Jest suite (182 suites, 2,222 tests)
 node scripts/test.js --watchAll=false
 
 # Rust lock-discipline & netutils tests (--test-threads=1 on Windows)

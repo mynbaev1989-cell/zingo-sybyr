@@ -5,6 +5,7 @@ import {
   labelWithZnsAlias,
   znsAliasInLabel,
   resolveZnsAlias,
+  clearZnsRendererCache,
   _clearZnsCacheForTests,
   _clearZnsProfileCacheForTests,
   detectSpoofRisk,
@@ -232,11 +233,40 @@ describe("zns utility", () => {
         ok: true,
         address: "u1new",
       });
+      expect(ipcRenderer.invoke).toHaveBeenLastCalledWith("zns:resolve", "pepe", ServerChainNameEnum.mainChainName, {
+        fresh: true,
+      });
       expect(await resolveZnsAlias("pepe.zec", ServerChainNameEnum.mainChainName)).toEqual({
         ok: true,
         address: "u1new",
         route: "cache",
       });
+    });
+
+    it("rejects failed Merkle proofs without caching them", async () => {
+      ipcRenderer.invoke.mockResolvedValue({ ok: true, address: "u1bad", route: "nym", proofVerified: false });
+      const first = await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName);
+      expect(first).toEqual({ ok: false, reason: "network", route: "nym" });
+      await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName);
+      expect(ipcRenderer.invoke).toHaveBeenCalledTimes(2);
+    });
+
+    it("never caches clearnet resolutions in renderer memory and clears caches on resolver reset", async () => {
+      ipcRenderer.invoke
+        .mockResolvedValueOnce({ ok: true, address: "u1clear", route: "clearnet" })
+        .mockResolvedValueOnce({ ok: true, address: "u1clear2", route: "clearnet" });
+      await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName, { allowClearnet: true });
+      const second = await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName, { allowClearnet: true });
+      expect(second).toEqual({ ok: true, address: "u1clear2", route: "clearnet" });
+      expect(ipcRenderer.invoke).toHaveBeenCalledTimes(2);
+
+      ipcRenderer.invoke
+        .mockResolvedValueOnce({ ok: true, address: "u1nym1", route: "nym" })
+        .mockResolvedValueOnce({ ok: true, address: "u1nym2", route: "nym" });
+      await resolveZnsAlias("bob.zcash", ServerChainNameEnum.mainChainName);
+      clearZnsRendererCache();
+      const afterClear = await resolveZnsAlias("bob.zcash", ServerChainNameEnum.mainChainName);
+      expect(afterClear).toEqual({ ok: true, address: "u1nym2", route: "nym" });
     });
 
     it("forwards network errors from main", async () => {

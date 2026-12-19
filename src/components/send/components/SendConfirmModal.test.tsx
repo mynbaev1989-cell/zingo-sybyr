@@ -443,6 +443,25 @@ describe("SendConfirmModal", () => {
       await waitFor(() => expect(sendTransaction).toHaveBeenCalledTimes(1));
     });
 
+    it("aborts sending if the modal closes while spend:authorize is pending and blocks double clicks", async () => {
+      let answer: (authorized: boolean) => void = () => {};
+      authorize.mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
+      const sendTransaction = jest.fn().mockResolvedValue("txid-race");
+      const props = makeProps({ sendTransaction });
+      const { rerender } = render(<SendConfirmModal {...props} />, {
+        contextOverrides: { currentWallet: mainnetWallet },
+      });
+      const confirmBtn = screen.getByRole("button", { name: /Confirm & send/ });
+      fireEvent.click(confirmBtn);
+      fireEvent.click(confirmBtn);
+      expect(authorize).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: /^Cancel$/i })).toBeDisabled();
+      rerender(<SendConfirmModal {...props} modalIsOpen={false} />);
+      answer(true);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
+
     it("Tests that the review stays open with nothing sent when the device lock is declined.", async () => {
       authorize.mockResolvedValue(false);
       const sendTransaction = jest.fn();
@@ -677,6 +696,17 @@ describe("SendConfirmModal review", () => {
       render(
         <SendConfirmModal
           {...makeProps({ toaddr: { to, memo: "ZNS:claim:1y:zingosybyr:u1mine" } })}
+        />,
+        { contextOverrides: { currentWallet: namedWallet } },
+      );
+      expect(screen.queryByLabelText(/Include my ZNS Reply-To/i)).not.toBeInTheDocument();
+    });
+
+    it("suppresses ZNS Reply-To checkbox when all recipients are transparent", () => {
+      const namedWallet = { ...mainnetWallet, alias: "zingosybyr.zcash" };
+      render(
+        <SendConfirmModal
+          {...makeProps({ toaddr: { to: "t1Transparent00000000000000000000000", amount: 1 } })}
         />,
         { contextOverrides: { currentWallet: namedWallet } },
       );

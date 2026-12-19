@@ -11,6 +11,7 @@ import SendManyJsonType from "./components/SendManyJSONType";
 import RecipientStatusType from "./components/RecipientStatusType";
 import { recipientsToSendManyJSON } from "./components/getSendManyJSON";
 import { recheckZnsContacts, ZnsCheckType } from "./recheckZnsContacts";
+import { matchesChain } from "../../utils/znsReverse";
 
 export const ZATS_PER_ZEC: number = 10 ** 8;
 
@@ -245,27 +246,62 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
   /** Ready, and the mixnet does not hold sends back. */
   const canReview: boolean = canSend && !mixnetView.sendBlocked;
 
+  const recheckGenRef = useRef<number>(0);
+  const recheckSnapRef = useRef<{ walletId: number | undefined; chain: ServerChainNameEnum; key: string }>({
+    walletId: currentWallet?.id,
+    chain: serverChainName,
+    key: "",
+  });
+  recheckSnapRef.current = {
+    walletId: currentWallet?.id,
+    chain: serverChainName,
+    key: JSON.stringify(rows.map((r: ToAddrClass) => [r.id, r.to, r.amount, r.znsAlias])),
+  };
+  useEffect(() => {
+    recheckGenRef.current += 1;
+    setCheckingNames(false);
+    return () => {
+      recheckGenRef.current += 1;
+    };
+  }, [currentWallet?.id, serverChainName]);
+
   // A contact saved from a ZNS name holds where the name pointed then. The
   // name is asked again here, so a payment follows the owner to a new address
   // and the confirmation says it did; a name nobody holds any more stops it.
   const openModal = async () => {
+    const gen = ++recheckGenRef.current;
+    const snap = recheckSnapRef.current;
     setCheckingNames(true);
-    const { checks, moved, gone } = await recheckZnsContacts(rows, addressBook, serverChainName);
-    setCheckingNames(false);
+    let result: Awaited<ReturnType<typeof recheckZnsContacts>>;
+    try {
+      result = await recheckZnsContacts(rows, addressBook, serverChainName);
+    } finally {
+      if (recheckGenRef.current === gen) setCheckingNames(false);
+    }
+    if (
+      recheckGenRef.current !== gen ||
+      recheckSnapRef.current.walletId !== snap.walletId ||
+      recheckSnapRef.current.chain !== snap.chain ||
+      recheckSnapRef.current.key !== snap.key
+    ) {
+      return;
+    }
+    const { checks, moved, gone } = result;
     // The confirmation says so in place of the review, and offers no send.
     setGoneNames(gone);
     if (gone.length > 0) {
       setModalIsOpen(true);
       return;
     }
-    if (moved.length > 0) {
-      moved.forEach(({ id, alias, address }) => {
-        const toAddr: ToAddrClass | undefined = rows.find((r: ToAddrClass) => r.id === id);
-        if (!toAddr) return;
-        toAddr.to = address;
-        toAddr.znsAlias = alias;
+    const safeMoved = moved.filter(({ address }) => matchesChain(address, snap.chain));
+    if (safeMoved.length > 0) {
+      const movedById = new Map(safeMoved.map((m) => [m.id, m]));
+      const nextRows = rows.map((r: ToAddrClass) => {
+        const hit = movedById.get(r.id);
+        if (!hit) return r;
+        return Object.assign(new ToAddrClass(), r, { to: hit.address, znsAlias: hit.alias });
       });
-      replaceRows(rows.slice());
+      replaceRows(nextRows);
     }
     setZnsChecks(checks);
     setModalIsOpen(true);

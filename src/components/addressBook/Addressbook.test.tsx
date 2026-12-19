@@ -379,7 +379,7 @@ describe("AddressBook", () => {
 
   // History labels a transaction by address, and an alias never matched one.
   it("replaces a ZNS alias with the address it resolves to, and proposes the alias as the label", async () => {
-    mockResolveImpl = async () => ({ ok: true, address: "u1resolved" });
+    mockResolveImpl = jest.fn(async () => ({ ok: true, address: "u1resolved" }));
     (native.parse_address as jest.Mock).mockResolvedValue(
       JSON.stringify({ status: "success", address_kind: "unified", chain_name: "main" }),
     );
@@ -401,7 +401,7 @@ describe("AddressBook", () => {
   });
 
   it("keeps a label already typed when a ZNS alias resolves", async () => {
-    mockResolveImpl = async () => ({ ok: true, address: "u1resolved" });
+    mockResolveImpl = jest.fn(async () => ({ ok: true, address: "u1resolved" }));
     (native.parse_address as jest.Mock).mockResolvedValue(
       JSON.stringify({ status: "success", address_kind: "unified", chain_name: "main" }),
     );
@@ -414,7 +414,7 @@ describe("AddressBook", () => {
   });
 
   it("refuses a ZNS alias whose address is already a contact", async () => {
-    mockResolveImpl = async () => ({ ok: true, address: "u1resolved" });
+    mockResolveImpl = jest.fn(async () => ({ ok: true, address: "u1resolved" }));
     const existing = new AddressBookEntryClass("Pepe", "u1resolved", ServerChainNameEnum.mainChainName, "ZEC");
     render(<AddressBook {...baseProps} />, { contextOverrides: { addressBook: [existing] } });
     fireEvent.change(screen.getByRole("textbox", { name: /address/i }), { target: { value: "pepe.zec" } });
@@ -422,21 +422,21 @@ describe("AddressBook", () => {
   });
 
   it("shows 'ZNS name not found' when alias does not resolve", async () => {
-    mockResolveImpl = async () => ({ ok: false, reason: "not-found" });
+    mockResolveImpl = jest.fn(async () => ({ ok: false, reason: "not-found" }));
     render(<AddressBook {...baseProps} />);
     fireEvent.change(screen.getByRole("textbox", { name: /address/i }), { target: { value: "ghost.zcash" } });
     expect(await screen.findByText("ZNS name not found")).toBeInTheDocument();
   });
 
   it("shows 'ZNS lookup failed' when network fails", async () => {
-    mockResolveImpl = async () => ({ ok: false, reason: "network" });
+    mockResolveImpl = jest.fn(async () => ({ ok: false, reason: "network" }));
     render(<AddressBook {...baseProps} />);
     fireEvent.change(screen.getByRole("textbox", { name: /address/i }), { target: { value: "down.zcash" } });
     expect(await screen.findByText("ZNS lookup failed")).toBeInTheDocument();
   });
 
   it("shows 'ZNS is not available on this network' when chain is unsupported", async () => {
-    mockResolveImpl = async () => ({ ok: false, reason: "unsupported-chain" });
+    mockResolveImpl = jest.fn(async () => ({ ok: false, reason: "unsupported-chain" }));
     render(<AddressBook {...baseProps} />);
     fireEvent.change(screen.getByRole("textbox", { name: /address/i }), { target: { value: "alice.zcash" } });
     expect(await screen.findByText("ZNS is not available on this network")).toBeInTheDocument();

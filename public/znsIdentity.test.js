@@ -583,6 +583,149 @@ test("A1/A2: allowlist rejection mentioning mixnet_post never falls back to clea
   assert.strictEqual(clearnet.length, 0);
 });
 
+// ---------- Round 2 Red-Team Security Regression Tests (H1-H5, M1-M4, L1) ----------
+
+test("H1: setResolverUrl clears caches on both set and restore-default and drops stale in-flight cache writes", async () => {
+  let resolveSlow;
+  let calls = 0;
+  const native = fakeNative({
+    post: (url) => {
+      calls += 1;
+      if (calls === 1) return rpcOk({ address: UA_MAIN });
+      return rpcOk({ address: `u1${"z".repeat(60)}` });
+    },
+  });
+  // First populate cache, then restore default (null) and verify cache is wiped.
+  const { zns } = make(native);
+  assert.strictEqual((await zns.resolve("alice", "main")).route, "nym");
+  assert.strictEqual((await zns.resolve("alice", "main")).route, "cache");
+  await zns.setResolverUrl(null, "main");
+  const afterReset = await zns.resolve("alice", "main");
+  assert.strictEqual(afterReset.route, "nym");
+  assert.strictEqual(afterReset.address, `u1${"z".repeat(60)}`);
+
+  // In-flight resolve started before setResolverUrl must not poison the post-switch cache.
+  const slowNative = {
+    mixnet_post: () =>
+      new Promise((resolve) => {
+        resolveSlow = () => resolve(JSON.stringify(rpcOk({ address: UA_MAIN })));
+      }),
+    set_zns_custom_host: () => {},
+  };
+  const { zns: zns2 } = make(slowNative);
+  const pending = zns2.resolve("bob", "main");
+  await zns2.setResolverUrl("https://zns.example.org/zns", "main");
+  resolveSlow();
+  await pending;
+  let postSwitchHits = 0;
+  slowNative.mixnet_post = () => {
+    postSwitchHits += 1;
+    return Promise.resolve(JSON.stringify(rpcOk({ address: `u1${"p".repeat(60)}` })));
+  };
+  const next = await zns2.resolve("bob", "main");
+  assert.strictEqual(postSwitchHits, 1);
+  assert.strictEqual(next.route, "nym");
+  assert.strictEqual(next.address, `u1${"p".repeat(60)}`);
+});
+
+test("H2: resolve({ fresh: true }) bypasses main-process RAM cache", async () => {
+  let step = 0;
+  const native = fakeNative({
+    post: () => {
+      step += 1;
+      return rpcOk({ address: step === 1 ? UA_MAIN : `u1${"r".repeat(60)}` });
+    },
+  });
+  const { zns } = make(native);
+  assert.strictEqual((await zns.resolve("alice", "main")).address, UA_MAIN);
+  assert.strictEqual((await zns.resolve("alice", "main")).route, "cache");
+  const fresh = await zns.resolve("alice", "main", { fresh: true });
+  assert.strictEqual(fresh.route, "nym");
+  assert.strictEqual(fresh.address, `u1${"r".repeat(60)}`);
+});
+
+test("H3: claimInfo uses built-in endpoints for both status and resolve and rejects malformed JSON-RPC", async () => {
+  const BUILTIN_TREASURY = `u1${"t".repeat(70)}`;
+  const native = fakeNative({
+    post: (_u, body) => (body.method === "status" ? rpcOk({ treasury_address: BUILTIN_TREASURY }) : rpcOk(null)),
+  });
+  const { zns } = make(native);
+  await zns.setResolverUrl("https://custom.example.org/zns", "main");
+  const q = await zns.claimInfo("zingosybyr", "1y", UA_MAIN, "main", { zecUsdPrice: 643.62 });
+  assert.strictEqual(q.ok, true);
+  assert.ok(native.calls.filter((c) => c.fn === "mixnet_post").every((c) => c.url !== "https://custom.example.org/zns"));
+
+  // Missing "result" field (e.g. {}) must be treated as network error, never available: true.
+  const broken = fakeNative({
+    post: (_u, body) =>
+      body.method === "status"
+        ? rpcOk({ treasury_address: BUILTIN_TREASURY })
+        : { status: 200, body: "{}", rtt_ms: 5 },
+  });
+  const bad = await make(broken).zns.claimInfo("zingosybyr", "1y", UA_MAIN, "main", { zecUsdPrice: 643.62 });
+  assert.strictEqual(bad.ok, false);
+  assert.strictEqual(bad.reason, "network");
+});
+
+test("H5: resolve rejects wrong-chain or non-UA addresses and never caches failed proofs", async () => {
+  const wrongChain = fakeNative({ post: () => rpcOk({ address: UA_TEST }) });
+  assert.strictEqual((await make(wrongChain).zns.resolve("alice", "main")).reason, "network");
+
+  const transparent = fakeNative({ post: () => rpcOk({ address: "t1FakeTransparentAddress00000000000" }) });
+  assert.strictEqual((await make(transparent).zns.resolve("alice", "main")).reason, "network");
+
+  let proofCalls = 0;
+  const badProof = fakeNative({
+    post: () => {
+      proofCalls += 1;
+      return rpcOk({ address: UA_MAIN, proof: { index: 0, path: ["aa"], root: "bb" } });
+    },
+  });
+  const { zns } = make(badProof, { verifyProof: () => false });
+  const r1 = await zns.resolve("alice", "main");
+  const r2 = await zns.resolve("alice", "main");
+  assert.strictEqual(r1.proofVerified, false);
+  assert.strictEqual(r2.route, "nym");
+  assert.strictEqual(proofCalls, 2);
+});
+
+test("M1: validateResolverUrl and isAvatarHost reject trailing-dot localhost, .internal, .arpa and bare suffix", () => {
+  for (const url of [
+    "https://localhost./zns",
+    "https://a.local./zns",
+    "https://svc.internal/zns",
+    "https://1.0.0.127.in-addr.arpa/zns",
+    "https://host..example.org/zns",
+    "https://-bad.example.org/zns",
+  ]) {
+    assert.strictEqual(validateResolverUrl(url), null, `accepted ${url}`);
+  }
+  for (const host of [".supabase.co", "a..supabase.co", "localhost.", "evil.supabase.co."]) {
+    assert.strictEqual(isAvatarHost(host), false, `accepted avatar host ${host}`);
+  }
+});
+
+test("M3/M4/L1: profile username mismatch never verified-match, reverse caps names, tiny rate returns null zats", async () => {
+  const spoofed = profileNative(() => ({ status: 404, body_base64: "", rtt_ms: 1 }), undefined, {
+    username: "othername",
+    address_verified: true,
+    zns_active: true,
+  });
+  const res = await make(spoofed).zns.profile("zechariah", "main", { znsAddress: UA_MAIN });
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(res.verdict, "zns-only");
+
+  const manyNames = Array.from({ length: 80 }, (_, i) => ({ name: `name${i}`, address: UA_TEST }));
+  manyNames.push({ name: "INVALID_NAME!", address: UA_TEST });
+  const revNative = fakeNative({ post: () => rpcOk(manyNames) });
+  const rev = await make(revNative).zns.reverse([UA_TEST], "test");
+  assert.strictEqual(rev.ok, true);
+  assert.strictEqual(rev.results[UA_TEST].names.length, 50);
+
+  assert.strictEqual(claimZats(18, 0.004), null);
+  assert.strictEqual(claimZats(18, 0), null);
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

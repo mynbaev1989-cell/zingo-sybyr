@@ -36,7 +36,14 @@ fs.mkdirSync(STAGE_DIR, { recursive: true });
 
 console.log("[pack-verification] Running scripts/sybyr-verify.js...");
 const verifyRes = runCapture(process.execPath, [path.join(ROOT, "scripts", "sybyr-verify.js")]);
-const verifyLog = (verifyRes.stdout || "") + "\n" + (verifyRes.stderr || "");
+// Scrub local machine workspace path so release verification logs contain no host username/paths.
+const scrubRoot = (text) =>
+  text
+    .split(ROOT)
+    .join("<repo>")
+    .split(ROOT.replace(/\\/g, "/"))
+    .join("<repo>");
+const verifyLog = scrubRoot((verifyRes.stdout || "") + "\n" + (verifyRes.stderr || ""));
 fs.writeFileSync(path.join(STAGE_DIR, "sybyr-verify.log"), verifyLog, "utf8");
 if (verifyRes.status !== 0) {
   console.error("[pack-verification] sybyr-verify.js failed! See dist-verify/bundle/sybyr-verify.log");
@@ -55,12 +62,21 @@ const commitMeta = [
 fs.writeFileSync(path.join(STAGE_DIR, "COMMIT.txt"), commitMeta, "utf8");
 
 const filesToInclude = [
+  "README.md",
   "FINDINGS.md",
   "docs/THREAT_MODEL.md",
   "docs/MEASUREMENTS.md",
+  "docs/measurements-raw.json",
   "docs/SYBYR_CONTRACTS.md",
+  "docs/assets/sybyr-architecture.svg",
+  "docs/assets/sybyr-mainnet-profile-nym.png",
+  "docs/assets/sybyr-testnet-replyto-confirm.png",
+  "docs/assets/sybyr-spoof-shield.png",
   "vectors/sybyr-vectors.json",
   "vectors/SHA256SUMS",
+  "public/znsIdentity.test.js",
+  "src/utils/sybyrVectors.test.ts",
+  ".github/workflows/sybyr-ci.yml",
 ];
 
 for (const rel of filesToInclude) {

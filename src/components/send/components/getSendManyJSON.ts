@@ -2,6 +2,18 @@ import Utils from "../../../utils/utils";
 import { SendPageStateClass, ToAddrClass } from "../../appstate";
 import SendManyJsonType from "./SendManyJSONType";
 
+const SHIELDED_MEMO_ADDR_RE = /^(?:u1|utest1|uregtest1|zs1|ztestsapling|zregtestsapling)/i;
+
+/**
+ * Only shielded outputs whose memo is not a protocol ZNS:* payload may receive
+ * the optional sybyr:<name> Reply-To prefix. Transparent (t1/tm) and TEX
+ * recipients reject memos at consensus/zingolib level.
+ */
+export function canCarryReplyToMemo(to: Pick<ToAddrClass, "to" | "memo" | "memoReplyTo">): boolean {
+  const existingMemo: string = (to.memo || "") + (to.memoReplyTo || "");
+  return SHIELDED_MEMO_ADDR_RE.test(to.to || "") && !existingMemo.startsWith("ZNS:");
+}
+
 /**
  * The outputs a list of recipients becomes, in order. One per recipient,
  * except that a memo longer than a note can hold becomes several outputs to
@@ -10,8 +22,7 @@ import SendManyJsonType from "./SendManyJSONType";
 export function recipientsToSendManyJSON(toaddrs: ToAddrClass[], replyToTag?: string): SendManyJsonType[] {
   return toaddrs.flatMap((to: ToAddrClass) => {
     const existingMemo: string = (to.memo || "") + (to.memoReplyTo || "");
-    // Протокольные мемо ZNS:* нельзя изменять тегом Reply-To, иначе zns-mint не распознает регистрацию.
-    const shouldTag = Boolean(replyToTag) && !existingMemo.startsWith("ZNS:");
+    const shouldTag = Boolean(replyToTag) && canCarryReplyToMemo(to);
     const memo: string = shouldTag ? `${replyToTag}${existingMemo ? `\n${existingMemo}` : ""}` : existingMemo;
     const amount: number = parseInt((to.amount * 10 ** 8).toFixed(0));
 

@@ -91,9 +91,13 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
     if (!valid || busy) return;
     // Все поля прошли ASCII-фильтр, поэтому длина совпадает с числом байт UTF-8.
     if (memo.length > 512) return setError("The claim memo exceeds 512 bytes. Choose a shorter address or name.");
-    // Защита от повторной оплаты после перезапуска, пока прошлая отправка с тем же мемо ещё не подтверждена.
+    // Защита от повторной оплаты после перезапуска, пока прошлая отправка claim для того же имени ещё не подтверждена.
+    const isClaimForName = (m: string) => {
+      const parts = m.split(":");
+      return parts.length >= 5 && parts[0] === "ZNS" && parts[1] === "claim" && parts[3] === name;
+    };
     const inFlightClaim = valueTransfers.some(
-      (v) => v.type === "sent" && v.status !== "confirmed" && v.status !== "failed" && v.memos?.includes(memo),
+      (v) => v.type === "sent" && v.status !== "confirmed" && v.status !== "failed" && v.memos?.some(isClaimForName),
     );
     if (inFlightClaim) {
       return setError("A pending claim payment with this memo is already in flight. Check History before paying again.");
@@ -126,13 +130,18 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
         throw new Error();
       }
       if (result.available === false) return setError(name + ".zcash is already registered.");
+      const cents = Math.round(rate * 100);
+      const expectedZats =
+        Number.isSafeInteger(cents) && cents > 0 && Number.isSafeInteger(result.usdPrice) && result.usdPrice > 0
+          ? Number((BigInt(result.usdPrice) * BigInt(100000000) * BigInt(102) + BigInt(cents) - BigInt(1)) / BigInt(cents))
+          : -1;
       if (
         result.available !== true ||
         !matchesChain(result.treasuryAddress, chain) ||
         !Number.isSafeInteger(result.estimatedZats) ||
         !result.estimatedZats ||
         result.estimatedZats < 0 ||
-        result.estimatedZats !== Math.ceil((result.usdPrice * 1e8 * 102) / Math.round(rate * 100)) ||
+        result.estimatedZats !== expectedZats ||
         !Number.isFinite(result.usdPrice) ||
         result.usdPrice <= 0
       )

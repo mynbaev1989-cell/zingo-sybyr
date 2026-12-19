@@ -34,11 +34,9 @@ describe("ZnsProfileCard", () => {
       route: "nym",
       rttMs: 12,
     });
-    const { container } = render(
-      <ZnsProfileCard name="alice.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />,
-    );
+    render(<ZnsProfileCard name="alice.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />);
     expect(await screen.findByText("Verified profile")).toBeInTheDocument();
-    expect(container.querySelector("img")).toHaveAttribute("src", avatarDataUri);
+    expect(screen.getByAltText("")).toHaveAttribute("src", avatarDataUri);
     expect(screen.getByText("ZNS recipient")).toBeInTheDocument();
     expect(screen.getByText("Hello")).toBeInTheDocument();
   });
@@ -84,11 +82,11 @@ describe("ZnsProfileCard", () => {
       route: "nym",
       rttMs: 11,
     });
-    const first = render(
+    const { unmount } = render(
       <ZnsProfileCard name="zechariah.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />,
     );
     expect(await screen.findByText(/mixed-script or invisible characters/i)).toBeInTheDocument();
-    first.unmount();
+    unmount();
 
     jest.spyOn(zns, "lookupZcashMeProfile").mockResolvedValueOnce({
       ok: true,
@@ -101,5 +99,32 @@ describe("ZnsProfileCard", () => {
     render(<ZnsProfileCard name="erasyl.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />);
     expect(await screen.findByText("Ерасыл")).toBeInTheDocument();
     expect(screen.queryByText(/mixed-script or invisible characters/i)).not.toBeInTheDocument();
+  });
+
+  it("warns on bidi isolate characters, Greek homoglyphs, and spoofed usernames", async () => {
+    jest.spyOn(zns, "lookupZcashMeProfile").mockResolvedValueOnce({
+      ok: true,
+      profile: { ...baseProfile, displayName: "Alice\u2067Bob" },
+      addressMismatch: false,
+      verdict: "verified-match",
+      route: "nym",
+      rttMs: 11,
+    });
+    const { unmount } = render(
+      <ZnsProfileCard name="alice.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />,
+    );
+    expect(await screen.findByText(/mixed-script or invisible characters/i)).toBeInTheDocument();
+    unmount();
+
+    jest.spyOn(zns, "lookupZcashMeProfile").mockResolvedValueOnce({
+      ok: true,
+      profile: { ...baseProfile, displayName: "Normal", username: "al\u03B9ce" },
+      addressMismatch: false,
+      verdict: "zns-only",
+      route: "nym",
+      rttMs: 11,
+    });
+    render(<ZnsProfileCard name="alice.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />);
+    expect(await screen.findByText(/mixed-script or invisible characters/i)).toBeInTheDocument();
   });
 });

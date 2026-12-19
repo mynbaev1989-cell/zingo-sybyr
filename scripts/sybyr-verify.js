@@ -100,13 +100,32 @@ function checkPreloadSecurityBoundary() {
   console.log("PASS: Main-only Nym native methods are absent from public/preload.js");
 }
 
+const UPSTREAM_LAVAMOAT_SHA256 = "22375b217d3d4e729dfb37e1d76747217af65c79fd4a643ac09d1d978083c631";
+
 function checkNoRendererExternalFetch() {
-  console.log("\n==> [sybyr:verify] Zero renderer external fetch() in ZNS modules");
+  console.log("\n==> [sybyr:verify] Zero renderer external fetch() in all Sybyr modules");
   const candidateFiles = [
     "src/utils/zns.ts",
     "src/utils/znsReverse.ts",
+    "src/components/dashboard/components/QuickPanels.tsx",
+    "src/components/send/components/NameResult.tsx",
     "src/components/send/components/ZnsProfileCard.tsx",
+    "src/components/send/components/SendConfirmModal.tsx",
+    "src/components/send/components/ToAddrBox.tsx",
+    "src/components/send/components/getSendManyJSON.ts",
+    "src/components/send/recheckZnsContacts.ts",
+    "src/components/addressBook/Addressbook.tsx",
+    "src/components/addressBook/refreshZnsContacts.ts",
+    "src/components/history/History.tsx",
+    "src/components/history/components/TransferDrawer.tsx",
+    "src/components/messages/Messages.tsx",
+    "src/components/messages/MessageCard.tsx",
+    "src/components/receive/Receive.tsx",
+    "src/components/receive/components/VerifyAddressModal.tsx",
+    "src/components/sideBar/components/MixnetDoctor.tsx",
+    "src/components/sideBar/components/MixnetModal.tsx",
     "src/components/walletBar/ClaimZnsModal.tsx",
+    "src/components/walletBar/WalletSwitcher.tsx",
   ];
   for (const rel of candidateFiles) {
     const full = path.join(ROOT, rel);
@@ -116,7 +135,18 @@ function checkNoRendererExternalFetch() {
       throw new Error(`SECURITY VIOLATION: direct fetch() call found in renderer file ${rel}`);
     }
   }
-  console.log("PASS: No direct fetch() calls in Sybyr renderer modules");
+  console.log(`PASS: No direct fetch() calls in ${candidateFiles.length} Sybyr renderer modules`);
+}
+
+function checkLavaMoatPolicyHash() {
+  console.log("\n==> [sybyr:verify] Verify exact upstream LavaMoat policy SHA-256 (0-diff vs 70630d68)");
+  const policyPath = path.join(ROOT, "lavamoat", "webpack", "policy.json");
+  const normalized = fs.readFileSync(policyPath, "utf8").replace(/\r\n/g, "\n");
+  const actual = crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
+  if (actual !== UPSTREAM_LAVAMOAT_SHA256) {
+    throw new Error(`LavaMoat policy drift detected: ${actual} !== ${UPSTREAM_LAVAMOAT_SHA256}`);
+  }
+  console.log(`PASS: lavamoat/webpack/policy.json matches upstream 70630d68 (${actual.slice(0, 16)}...)`);
 }
 
 (async () => {
@@ -124,8 +154,9 @@ function checkNoRendererExternalFetch() {
     await checkVectors();
     checkPreloadSecurityBoundary();
     checkNoRendererExternalFetch();
+    checkLavaMoatPolicyHash();
 
-    runStep("Verify zero LavaMoat policy drift", "git", [
+    runStep("Verify zero uncommitted LavaMoat policy drift", "git", [
       "diff",
       "--exit-code",
       "--",
