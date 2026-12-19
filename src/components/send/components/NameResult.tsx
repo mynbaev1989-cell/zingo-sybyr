@@ -5,7 +5,7 @@ import { isZnsAlias, resolveZnsAlias } from "../../../utils/zns";
 import { ServerChainNameEnum } from "../../appstate";
 
 /** How long the field waits after the last keystroke before it looks a name up. */
-export const NAME_LOOKUP_MS = 700;
+export const NAME_LOOKUP_MS = 350;
 
 /** Text that starts like a Zcash address or URI, never a name. */
 const ADDRESS_LIKE = /^(u1|utest1|uregtest1|zs1|ztestsapling|zregtestsapling|t1|t3|tm|tex|zcash:)/i;
@@ -32,23 +32,26 @@ type NameResultProps = {
   /** The label of the contact that holds the address the name points to. */
   contact?: string;
   onPick: (name: string, address: string) => void;
+  onRetry?: () => void;
 };
 
 /** The name being looked up under the recipient field, which a found one lets the user pick. */
-const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick }) => {
+const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetry }) => {
   const line =
     lookup.kind === "loading"
       ? "Looking it up…"
       : lookup.kind === "missing"
         ? "No one has this name yet. Check the spelling."
         : lookup.kind === "failed"
-          ? "Could not look the name up right now. Try again in a moment."
+          ? "Could not look the name up right now."
           : `${contact ? `Your contact ${contact}` : "Not in your contacts"} · ${Utils.trimToSmall(lookup.address, 6)}`;
   const tone = lookup.kind === "missing" || lookup.kind === "failed" ? cstyles.red : cstyles.sublight;
   const body = (
     <>
       <div>{lookup.name}</div>
-      <div className={`${tone} ${cstyles.small}`}>{line}</div>
+      <div className={`${tone} ${cstyles.small}`}>
+        {line} {lookup.kind === "failed" && onRetry && <button type="button" onClick={onRetry}>Retry</button>}
+      </div>
     </>
   );
   return lookup.kind === "found" ? (
@@ -83,7 +86,7 @@ export default NameResult;
  * missing, or not reachable. Empty `nameQuery` (an address, or a name already
  * picked) asks nothing.
  */
-export function useNameLookup(nameQuery: string, chain: ServerChainNameEnum | ""): NameLookup {
+export function useNameLookup(nameQuery: string, chain: ServerChainNameEnum | "", retryKey = 0): NameLookup {
   const [lookup, setLookup] = useState<NameLookup>({ kind: "none" });
   useEffect(() => {
     if (!nameQuery) {
@@ -93,20 +96,24 @@ export function useNameLookup(nameQuery: string, chain: ServerChainNameEnum | ""
     setLookup({ kind: "loading", name: nameQuery });
     let cancelled = false;
     const id = setTimeout(async () => {
-      const result = await resolveZnsAlias(nameQuery, chain);
-      if (cancelled) return;
-      setLookup(
-        result.ok
-          ? { kind: "found", name: nameQuery, address: result.address }
-          : result.reason === "network"
-            ? { kind: "failed", name: nameQuery }
-            : { kind: "missing", name: nameQuery },
-      );
+      try {
+        const result = await resolveZnsAlias(nameQuery, chain);
+        if (cancelled) return;
+        setLookup(
+          result.ok
+            ? { kind: "found", name: nameQuery, address: result.address }
+            : result.reason === "network" || result.reason === "mixnet-unavailable"
+              ? { kind: "failed", name: nameQuery }
+              : { kind: "missing", name: nameQuery },
+        );
+      } catch {
+        if (!cancelled) setLookup({ kind: "failed", name: nameQuery });
+      }
     }, NAME_LOOKUP_MS);
     return () => {
       cancelled = true;
       clearTimeout(id);
     };
-  }, [nameQuery, chain]);
+  }, [nameQuery, chain, retryKey]);
   return lookup;
 }
