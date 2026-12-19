@@ -1293,6 +1293,53 @@ test("R12-01: RAM-only Nym query audit log tracks outbound ops, masks long UAs, 
   assert.strictEqual(storeWrites.length, 0);
 });
 
+test("R12-02: failed allowClearnet requests and mixed-route peer cross-checks record and return clearnet provenance", async () => {
+  const offline = {
+    mixnet_post: () => Promise.reject(new Error("SenderExposed")),
+    mixnet_fetch_bytes: () => Promise.reject(new Error("SenderExposed")),
+  };
+  const failClearnet = make(offline, {
+    clearnetFetch: async () => ({ status: 500, arrayBuffer: async () => Buffer.from("boom") }),
+  });
+
+  const rFail = await failClearnet.zns.resolve("alice", "main", { allowClearnet: true });
+  assert.strictEqual(rFail.ok, false);
+  assert.strictEqual(rFail.route, "clearnet");
+  const pFail = await failClearnet.zns.profile("alice", "main", { allowClearnet: true });
+  assert.strictEqual(pFail.ok, false);
+  assert.strictEqual(pFail.route, "clearnet");
+  const revFail = await failClearnet.zns.reverse([UA_MAIN], "main", { allowClearnet: true });
+  assert.strictEqual(revFail.ok, false);
+  const cFail = await failClearnet.zns.claimInfo("zingosybyr", "1y", UA_MAIN, "main", { allowClearnet: true, zecUsdPrice: 600 });
+  assert.strictEqual(cFail.ok, false);
+
+  const failedLog = failClearnet.zns.getResolverConfig("main").recentQueries;
+  assert.strictEqual(failedLog.length, 4);
+  assert.strictEqual(failedLog.every((q) => q.route === "clearnet"), true);
+
+  // Mixed-route builtInOnly cross-check: primary answers over Nym, secondary drops to clearnet -> route must report clearnet
+  const mixed = make(
+    {
+      mixnet_post: async (url) => {
+        if (url.includes("zcashnames.com")) {
+          return JSON.stringify(rpcOk({ name: "alice", address: UA_MAIN }, 100));
+        }
+        throw new Error("SenderExposed");
+      },
+    },
+    {
+      clearnetFetch: async () => ({
+        status: 200,
+        arrayBuffer: async () => Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { name: "alice", address: UA_MAIN } })),
+      }),
+    },
+  );
+  const mixedRes = await mixed.zns.resolve("alice", "main", { fresh: true, builtInOnly: true, allowClearnet: true });
+  assert.strictEqual(mixedRes.ok, true);
+  assert.strictEqual(mixedRes.route, "clearnet");
+  assert.strictEqual(mixed.zns.getResolverConfig("main").recentQueries[0].route, "clearnet");
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

@@ -73,6 +73,34 @@ type ZnsQueryEntry = {
   outcome: string;
 };
 
+const LOG_OP_KEYS: Record<string, string> = {
+  resolve: "sybyr.doctor-log-op-resolve",
+  reverse: "sybyr.doctor-log-op-reverse",
+  profile: "sybyr.doctor-log-op-profile",
+  avatar: "sybyr.doctor-log-op-avatar",
+  claim: "sybyr.doctor-log-op-claim",
+  "doctor-probe": "sybyr.doctor-log-op-doctor-probe",
+};
+
+const LOG_OUTCOME_KEYS: Record<string, string> = {
+  ok: "sybyr.doctor-log-outcome-ok",
+  available: "sybyr.doctor-log-outcome-available",
+  taken: "sybyr.doctor-log-outcome-taken",
+  "not-found": "sybyr.doctor-log-outcome-not-found",
+  mismatch: "sybyr.doctor-log-outcome-mismatch",
+  "proof-failed": "sybyr.doctor-log-outcome-proof-failed",
+  "nym-off": "sybyr.doctor-log-outcome-nym-off",
+  rejected: "sybyr.doctor-log-outcome-rejected",
+  error: "sybyr.doctor-log-outcome-error",
+};
+
+const PROBE_ERR_KEYS: Record<string, string> = {
+  unavailable: "sybyr.doctor-probe-err-unavailable",
+  "mixnet-unavailable": "sybyr.doctor-probe-err-mixnet-unavailable",
+  network: "sybyr.doctor-probe-err-network",
+  "unsupported-chain": "sybyr.doctor-probe-err-unsupported-chain",
+};
+
 type ResolverConfig = {
   chain: string;
   customUrl: string | null;
@@ -393,6 +421,20 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
   const clearnetCount = queries.filter((q) => q.route === "clearnet").length;
   const nymCount = queries.length - clearnetCount;
 
+  const toggleLog = () => {
+    if (logOpen) {
+      setLogOpen(false);
+      setLogError("");
+    } else {
+      void loadLog(false);
+    }
+  };
+  const logToggleButton = (
+    <Button variant="text" size="small" onClick={toggleLog} busy={logBusy} disabled={doctor.running}>
+      {logOpen ? t("sybyr.doctor-log-hide") : t("sybyr.doctor-log-btn")}
+    </Button>
+  );
+
   return (
     <div className={styles.znsBlock}>
       {probe && (
@@ -411,9 +453,9 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
               : probe.endpoint && !isBuiltinZnsEndpoint(probe.endpoint)
                 ? t("sybyr.doctor-probe-custom")
                 : t("sybyr.doctor-probe-ok")}{" "}
-            · {probe.rttMs} ms
+            · {t("addwallet.ms", { ms: probe.rttMs })}
             {probe.ok && probe.syncedHeight != null && t("sybyr.doctor-synced-height", { height: probe.syncedHeight })}
-            {!probe.ok && probe.error && ` · ${probe.error}`}
+            {!probe.ok && probe.error && ` · ${PROBE_ERR_KEYS[probe.error] ? t(PROBE_ERR_KEYS[probe.error]) : probe.error}`}
           </span>
           <div className={styles.muted}>{probe.endpoint}</div>
         </div>
@@ -429,15 +471,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
           <Button variant="text" size="small" onClick={edit} busy={busy} disabled={doctor.running}>
             {t("sybyr.doctor-custom-btn")}
           </Button>
-          <Button
-            variant="text"
-            size="small"
-            onClick={() => (logOpen ? setLogOpen(false) : void loadLog(false))}
-            busy={logBusy}
-            disabled={doctor.running}
-          >
-            {logOpen ? t("sybyr.doctor-log-hide") : t("sybyr.doctor-log-btn")}
-          </Button>
+          {logToggleButton}
         </div>
       ) : (
         <>
@@ -490,6 +524,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
             >
               {t("sendscreen.done")}
             </Button>
+            {logToggleButton}
           </div>
         </>
       )}
@@ -533,14 +568,14 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
                 <li key={`${q.at}-${idx}`} className={styles.queryLogRow}>
                   <span className={styles.queryLogMeta}>
                     <span className={q.route === "clearnet" ? styles.warn : styles.ok}>
-                      {q.route === "clearnet" ? "clearnet" : "Nym"}
+                      {q.route === "clearnet" ? t("sybyr.route-clearnet") : "Nym"}
                     </span>
                     {" · "}
-                    <span>{q.op}</span>
+                    <span>{LOG_OP_KEYS[q.op] ? t(LOG_OP_KEYS[q.op]) : q.op}</span>
                     {q.target ? ` · ${hide(q.target)}` : ""}
                   </span>
                   <span className={styles.queryLogRight}>
-                    {q.host} · {q.rttMs} ms ·{" "}
+                    {q.host} · {t("addwallet.ms", { ms: q.rttMs })} ·{" "}
                     <span
                       className={
                         q.outcome === "ok" || q.outcome === "available"
@@ -550,7 +585,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
                             : styles.bad
                       }
                     >
-                      {q.outcome}
+                      {LOG_OUTCOME_KEYS[q.outcome] ? t(LOG_OUTCOME_KEYS[q.outcome]) : q.outcome}
                     </span>
                   </span>
                 </li>

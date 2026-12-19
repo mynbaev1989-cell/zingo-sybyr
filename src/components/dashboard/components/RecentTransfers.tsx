@@ -4,7 +4,7 @@ import { useSwapRecords } from "../../../context/ContextSwapService";
 import type { SwapAssetType } from "../../../swap/types/SwapAssetType";
 import { otherAsset } from "../../swap/swapAssets";
 import { addressNames } from "../../addressBook/AddressbookImpl";
-import { useCachedZnsReverse } from "../../../utils/znsReverse";
+import { localizeRouteLabel, useCachedZnsReverse } from "../../../utils/znsReverse";
 import { useValueTransfersWithSwaps } from "../../../context/ContextSwapService";
 import { ValueTransferClass, ValueTransferKindEnum } from "../../appstate";
 import { useI18n } from "../../../i18n/i18n";
@@ -180,7 +180,7 @@ const RecentTransfers = ({ navigateToHistory, resumeSwapDeposit }: RecentTransfe
                             overflowWrap: "anywhere",
                           }}
                         >
-                          {hide(resolved)}
+                          {hide(localizeRouteLabel(resolved, t))}
                         </td>
                       </tr>
                     )}

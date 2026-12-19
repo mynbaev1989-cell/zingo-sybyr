@@ -341,4 +341,11 @@ describe("zns utility", () => {
       expect(ipcRenderer.invoke).toHaveBeenCalledTimes(2);
     });
   });
+
+  it("catches Variation Selectors Supplement and Mongolian invisible chars in looksLikeZnsLabel", () => {
+    const { looksLikeZnsLabel } = require("./zns");
+    expect(looksLikeZnsLabel("alice.z\u{E0100}cash")).toBe(true);
+    expect(looksLikeZnsLabel("alice.z\u180Bec")).toBe(true);
+    expect(looksLikeZnsLabel("ZNS claim · alice")).toBe(false);
+  });
 });

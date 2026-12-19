@@ -291,4 +291,34 @@ describe("ZNS messages", () => {
     await screen.findAllByText("••••");
     expect(screen.queryByText(/tom\.zcash/)).not.toBeInTheDocument();
   });
+
+  it("masks Reply-To handle in not-found alert while Discreet Mode is active", async () => {
+    const incoming = Object.assign(
+      new ValueTransferClass(
+        ValueTransferKindEnum.received,
+        1,
+        10,
+        ValueTransferStatusEnum.confirmed,
+        "tx-replyto-404",
+        1_700_000_000,
+        1,
+        "u1incoming",
+      ),
+      { memos: ["sybyr:secretalice\nHello"] },
+    );
+    invoke
+      .mockResolvedValueOnce({ chain: "main" })
+      .mockResolvedValueOnce({ ok: false, reason: "not-found", route: "nym" });
+    render(<Messages />, {
+      contextOverrides: {
+        currentWallet,
+        discreet: true,
+        messages: [incoming],
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify / Reply" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("••••");
+    expect(alert).not.toHaveTextContent(/secretalice/i);
+  });
 });

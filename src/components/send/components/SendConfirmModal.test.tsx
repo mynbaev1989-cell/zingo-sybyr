@@ -1008,6 +1008,19 @@ describe("SendConfirmModal with several recipients", () => {
     await waitFor(() => expect(screen.getAllByText("Deshielded")).toHaveLength(2));
     expect(screen.getByText("Private")).toBeInTheDocument();
   });
+
+  it("suppresses untrusted ZNS-like zcash: URI labels in the confirmation request line", () => {
+    render(
+      <SendConfirmModal
+        {...makeProps({
+          toaddr: { to: "u1attackeraddress000000000000000000000000000", label: "alice.zcash", message: "Invoice #42" },
+        })}
+      />,
+      { contextOverrides: { currentWallet: mainnetWallet } },
+    );
+    expect(screen.queryByText(/alice\.zcash/)).not.toBeInTheDocument();
+    expect(screen.getByText("Invoice #42")).toBeInTheDocument();
+  });
 });
 
 describe("worstPrivacyLevel", () => {

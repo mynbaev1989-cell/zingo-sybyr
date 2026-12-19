@@ -132,6 +132,7 @@ jobs:
             if (build.linux) {
               delete build.linux.mimeTypes;
               delete build.linux.desktop;
+              delete build.linux.extraResources;
               build.linux.target = ["AppImage"];
               build.linux.artifactName = "zingo-sybyr-x86_64.AppImage";
             }

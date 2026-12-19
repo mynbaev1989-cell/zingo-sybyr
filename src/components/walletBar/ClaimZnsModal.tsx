@@ -205,7 +205,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
       return;
     }
     const target = new ZcashURITarget(quote.treasuryAddress, ready / 1e8, quote.memo);
-    target.label = t("sybyr.claim-target-label", { alias: `${name}.zcash` });
+    target.label = t("sybyr.claim-target-label", { alias: name });
     target.message = t("sybyr.claim-target-message");
     setPending({
       quote,

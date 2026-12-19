@@ -58,9 +58,10 @@ const BUFFER_PERCENT = 102;
 const STORE_KEY = "zns.customResolver";
 
 class ZnsError extends Error {
-  constructor(reason, detail) {
+  constructor(reason, detail, route = null) {
     super(detail ? `${reason}: ${detail}` : reason);
     this.reason = reason;
+    this.route = route;
   }
 }
 
@@ -349,18 +350,22 @@ function createZnsIdentity(deps) {
           if (total > maxBytes) {
             reader.cancel().catch(() => {});
             controller.abort();
-            throw new ZnsError("network", "response too large");
+            throw new ZnsError("network", "response too large", "clearnet");
           }
           chunks.push(Buffer.from(value));
         }
         body = Buffer.concat(chunks, total);
       } else {
         body = Buffer.from(await res.arrayBuffer());
-        if (body.length > maxBytes) throw new ZnsError("network", "response too large");
+        if (body.length > maxBytes) throw new ZnsError("network", "response too large", "clearnet");
       }
       return { status: res.status, body, rttMs: safeRttMs(now() - started), route: "clearnet" };
     } catch (e) {
-      throw e instanceof ZnsError ? e : new ZnsError("network", e && e.message);
+      if (e instanceof ZnsError) {
+        if (!e.route) e.route = "clearnet";
+        throw e;
+      }
+      throw new ZnsError("network", e && e.message, "clearnet");
     } finally {
       clearTimeout(timer);
     }
@@ -407,17 +412,19 @@ function createZnsIdentity(deps) {
         CLEARNET_MAX_BYTES,
       );
     }
-    if (!(res.status >= 200 && res.status <= 299)) throw new ZnsError("network", `HTTP ${res.status}`);
+    if (!(res.status >= 200 && res.status <= 299)) throw new ZnsError("network", `HTTP ${res.status}`, res.route);
     let json;
     try {
       json = JSON.parse(res.body.toString("utf8"));
     } catch {
-      throw new ZnsError("network", "invalid JSON");
+      throw new ZnsError("network", "invalid JSON", res.route);
     }
-    if (!json || typeof json !== "object" || Array.isArray(json)) throw new ZnsError("network", "invalid JSON-RPC");
-    if (json.jsonrpc !== "2.0" || json.id !== payload.id) throw new ZnsError("network", "invalid JSON-RPC");
-    if (json.error !== undefined && json.error !== null) throw new ZnsError("network", "rpc error");
-    if (!Object.prototype.hasOwnProperty.call(json, "result")) throw new ZnsError("network", "missing result");
+    if (!json || typeof json !== "object" || Array.isArray(json)) {
+      throw new ZnsError("network", "invalid JSON-RPC", res.route);
+    }
+    if (json.jsonrpc !== "2.0" || json.id !== payload.id) throw new ZnsError("network", "invalid JSON-RPC", res.route);
+    if (json.error !== undefined && json.error !== null) throw new ZnsError("network", "rpc error", res.route);
+    if (!Object.prototype.hasOwnProperty.call(json, "result")) throw new ZnsError("network", "missing result", res.route);
     return { result: json.result, route: res.route, rttMs: safeRttMs(res.rttMs) };
   }
 
@@ -425,16 +432,23 @@ function createZnsIdentity(deps) {
   // mixnet is the same for every endpoint, so it stops the loop at once.
   async function rpc(chain, method, params, opts, builtInOnly = false) {
     let lastError = new ZnsError("network");
+    let sawClearnet = false;
     const list = builtInOnly ? ENDPOINTS[chain] : endpointsFor(chain);
     for (const endpoint of list) {
       try {
         const out = await postJson(endpoint, { jsonrpc: "2.0", id: 1, method, params }, opts);
+        if (sawClearnet && out.route !== "clearnet") return { ...out, route: "clearnet", endpoint };
         return { ...out, endpoint };
       } catch (e) {
-        if (e.reason === "mixnet-unavailable") throw e;
+        if (e && e.route === "clearnet") sawClearnet = true;
+        if (e.reason === "mixnet-unavailable") {
+          if (sawClearnet && !e.route) e.route = "clearnet";
+          throw e;
+        }
         lastError = e;
       }
     }
+    if (sawClearnet && lastError && !lastError.route) lastError.route = "clearnet";
     throw lastError;
   }
 
@@ -493,6 +507,7 @@ function createZnsIdentity(deps) {
           value.proofVerified = false;
         }
       }
+      let effectiveRoute = route;
       if (builtInOnly && value.proofVerified !== false) {
         // Cross-check any reachable secondary built-in indexer (Mainnet) so a single
         // compromised endpoint cannot spoof claim verification with a conflicting address.
@@ -504,18 +519,21 @@ function createZnsIdentity(deps) {
               { jsonrpc: "2.0", id: 1, method: "resolve", params: { query: name } },
               opts,
             );
+            if (peerRes.route === "clearnet") effectiveRoute = "clearnet";
             const peerAddr = peerRes.result && peerRes.result.address;
             if (typeof peerAddr === "string" && UA_RE[c].test(peerAddr) && peerAddr !== value.address) {
-              recordQuery(c, "resolve", `${name}.zcash`, peer, peerRes.route, peerRes.rttMs, "mismatch");
-              return { ok: false, reason: "network", route };
+              recordQuery(c, "resolve", `${name}.zcash`, peer, effectiveRoute, peerRes.rttMs, "mismatch");
+              return { ok: false, reason: "network", route: effectiveRoute };
             }
-          } catch {
+          } catch (pe) {
+            if (pe && pe.route === "clearnet") effectiveRoute = "clearnet";
             // Preserve availability if the secondary built-in indexer is down or lagging.
           }
         }
       }
+      value.route = effectiveRoute;
       // Never cache clearnet answers, failed proofs, built-in-only claim checks, or responses across a resolver change.
-      if (!builtInOnly && route === "nym" && value.proofVerified !== false && epoch === resolverEpoch) {
+      if (!builtInOnly && effectiveRoute === "nym" && value.proofVerified !== false && epoch === resolverEpoch) {
         cacheSet(resolveCache, key, { value, expires: now() + RESOLVE_TTL_MS }, RESOLVE_CACHE_MAX);
       }
       recordQuery(
@@ -523,24 +541,25 @@ function createZnsIdentity(deps) {
         "resolve",
         `${name}.zcash`,
         endpoint,
-        route,
+        effectiveRoute,
         rttMs,
         value.proofVerified === false ? "proof-failed" : "ok",
       );
       return value;
     } catch (e) {
       const reason = e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network";
+      const errRoute = e && e.route === "clearnet" ? "clearnet" : "nym";
       const firstEndpoint = (builtInOnly ? ENDPOINTS[c] : endpointsFor(c))[0];
       recordQuery(
         c,
         "resolve",
         `${name}.zcash`,
         firstEndpoint,
-        "nym",
+        errRoute,
         0,
         reason === "mixnet-unavailable" ? "nym-off" : "error",
       );
-      return { ok: false, reason, route: "nym" };
+      return { ok: false, reason, route: errRoute };
     }
   }
 
@@ -572,7 +591,7 @@ function createZnsIdentity(deps) {
       const epoch = resolverEpoch;
       try {
         const { result, route, rttMs, endpoint } = await rpc(c, "resolve", { query: address }, opts);
-        if (!Array.isArray(result)) throw new ZnsError("network", "invalid reverse result");
+        if (!Array.isArray(result)) throw new ZnsError("network", "invalid reverse result", route);
         const names = result
           .filter((r) => r && typeof r.name === "string" && NAME_RE.test(r.name) && r.address === address)
           .slice(0, 50)
@@ -585,12 +604,13 @@ function createZnsIdentity(deps) {
         results[address] = value;
       } catch (e) {
         const reason = e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network";
+        const errRoute = e && e.route === "clearnet" ? "clearnet" : "nym";
         recordQuery(
           c,
           "reverse",
           address,
           endpointsFor(c)[0],
-          "nym",
+          errRoute,
           0,
           reason === "mixnet-unavailable" ? "nym-off" : "error",
         );
@@ -629,16 +649,17 @@ function createZnsIdentity(deps) {
       res = await getBytes(profileUrl, PROFILE_MAX_BYTES, opts);
     } catch (e) {
       const reason = e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network";
+      const errRoute = e && e.route === "clearnet" ? "clearnet" : "nym";
       recordQuery(
         "main",
         "profile",
         `${name}.zcash`,
         profileUrl,
-        "nym",
+        errRoute,
         0,
         reason === "mixnet-unavailable" ? "nym-off" : "error",
       );
-      return { ok: false, reason, route: "nym" };
+      return { ok: false, reason, route: errRoute };
     }
     if (res.status === 404) {
       recordQuery("main", "profile", `${name}.zcash`, profileUrl, res.route, res.rttMs, "not-found");
@@ -721,23 +742,35 @@ function createZnsIdentity(deps) {
         recordQuery(c, "claim", `${name}.zcash`, status.endpoint, status.route, status.rttMs, "error");
         return { ok: false, reason: "network" };
       }
+      let usedClearnet = status.route === "clearnet";
       // When multiple independent built-in indexers exist (Mainnet), cross-check any reachable
       // secondary built-in endpoint so a single compromised indexer cannot redirect claim funds.
       const secondaryBuiltIns = ENDPOINTS[c].filter((ep) => ep !== status.endpoint);
       for (const peer of secondaryBuiltIns) {
         try {
           const peerStatus = await postJson(peer, { jsonrpc: "2.0", id: 1, method: "status", params: {} }, opts);
+          if (peerStatus.route === "clearnet") usedClearnet = true;
           const peerTreasury = peerStatus.result && peerStatus.result.treasury_address;
           if (typeof peerTreasury === "string" && UA_RE[c].test(peerTreasury) && peerTreasury !== treasury) {
-            recordQuery(c, "claim", `${name}.zcash`, peer, peerStatus.route, peerStatus.rttMs, "mismatch");
+            recordQuery(
+              c,
+              "claim",
+              `${name}.zcash`,
+              peer,
+              usedClearnet ? "clearnet" : "nym",
+              peerStatus.rttMs,
+              "mismatch",
+            );
             return { ok: false, reason: "network" };
           }
-        } catch {
+        } catch (pe) {
+          if (pe && pe.route === "clearnet") usedClearnet = true;
           // Preserve failover when the secondary built-in indexer is unreachable.
         }
       }
       if (status.route === "nym" && epoch === resolverEpoch) rememberViewingKey(c, status.result);
       const found = await rpc(c, "resolve", { query: name }, opts, true);
+      if (found.route === "clearnet") usedClearnet = true;
       if (
         found.result !== null &&
         (!found.result ||
@@ -746,7 +779,7 @@ function createZnsIdentity(deps) {
           typeof found.result.address !== "string" ||
           !UA_RE[c].test(found.result.address))
       ) {
-        recordQuery(c, "claim", `${name}.zcash`, found.endpoint, found.route, found.rttMs, "error");
+        recordQuery(c, "claim", `${name}.zcash`, found.endpoint, usedClearnet ? "clearnet" : "nym", found.rttMs, "error");
         return { ok: false, reason: "network" };
       }
       let available = found.result === null;
@@ -761,19 +794,21 @@ function createZnsIdentity(deps) {
               { jsonrpc: "2.0", id: 1, method: "resolve", params: { query: name } },
               opts,
             );
+            if (peerRes.route === "clearnet") usedClearnet = true;
             const peerAddr = peerRes.result && peerRes.result.address;
             if (typeof peerAddr === "string" && UA_RE[c].test(peerAddr)) {
               available = false;
               break;
             }
-          } catch {
+          } catch (pe) {
+            if (pe && pe.route === "clearnet") usedClearnet = true;
             // Preserve failover if the secondary built-in indexer is unreachable.
           }
         }
       }
       const usdPrice = claimUsd(name, term);
       const zecUsd = opts && opts.zecUsdPrice;
-      const claimRoute = status.route === "clearnet" || found.route === "clearnet" ? "clearnet" : "nym";
+      const claimRoute = usedClearnet ? "clearnet" : "nym";
       recordQuery(
         c,
         "claim",
@@ -796,12 +831,13 @@ function createZnsIdentity(deps) {
       };
     } catch (e) {
       const reason = e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network";
+      const errRoute = e && e.route === "clearnet" ? "clearnet" : "nym";
       recordQuery(
         c,
         "claim",
         `${name}.zcash`,
         ENDPOINTS[c][0],
-        "nym",
+        errRoute,
         0,
         reason === "mixnet-unavailable" ? "nym-off" : "error",
       );

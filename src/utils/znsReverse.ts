@@ -80,6 +80,17 @@ export function routeLabel(route: Route, rttMs: number): string {
   return Number.isFinite(rttMs) ? `via Nym · ${(rttMs / 1000).toFixed(1)}s` : "via Nym";
 }
 
+export function localizeRouteLabel(
+  label: string,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): string {
+  return label
+    .replace(/\bvia Nym · (\d+\.\d+)s\b/g, (_m, s) => `${t("sybyr.route-nym")} · ${t("sybyr.seconds-short", { s })}`)
+    .replace(/\bvia Nym\b/g, t("sybyr.route-nym"))
+    .replace(/(^| · )cache\b/g, `$1${t("sybyr.route-cache")}`)
+    .replace(/(^| · )clearnet\b/g, `$1${t("sybyr.route-clearnet")}`);
+}
+
 export async function lookupNames(addresses: string[], chain: string): Promise<Map<string, string>> {
   const response: Batch = await ipcRenderer.invoke("zns:reverse", addresses, chain);
   if (!response.ok) throw new Error(response.reason);

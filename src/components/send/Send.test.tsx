@@ -896,4 +896,50 @@ describe("Send to a contact saved from a ZNS name", () => {
     await waitFor(() => expect(lastSendConfirmModalProps().goneNames).toHaveLength(1));
     expect(lastSendConfirmModalProps().modalIsOpen).toBe(true);
   });
+
+  it("closes an open SendConfirmModal immediately if an external payuri mutates recipients", async () => {
+    (native.get_spendable_balance_with_address as jest.Mock).mockResolvedValue(
+      JSON.stringify({ spendable_balance: 5 * 10 ** 8 }),
+    );
+    (native.send as jest.Mock).mockResolvedValue(JSON.stringify({ fee: 10_000 }));
+    (ipcRenderer.invoke as jest.Mock).mockImplementation(async (channel: string) =>
+      channel === "zns:resolve" ? { ok: true, address: "u1old" } : undefined,
+    );
+    let injectExternalUri!: () => void;
+    const ExternalUriHarness = () => {
+      const context = useContext(ContextApp);
+      const [sendPageState, setSendPageState] = useState<SendPageStateClass>(stateWith({ to: "u1old", amount: 0.5 }));
+      injectExternalUri = () =>
+        setSendPageState(stateWith({ to: "u1old", amount: 0.5 }, { to: "u1injected", amount: 1.0 }));
+      return (
+        <ContextApp.Provider value={{ ...context, sendPageState }}>
+          <Send
+            sendTransaction={jest.fn()}
+            setSendPageState={setSendPageState}
+            addAddressBookEntry={jest.fn()}
+            followZnsAlias={jest.fn()}
+          />
+        </ContextApp.Provider>
+      );
+    };
+    render(<ExternalUriHarness />, {
+      contextOverrides: {
+        addressBook: [pepe],
+        mixnetView: {
+          ...jest.requireActual("../../rpc/components/mixnetPresenter").UNKNOWN_MIXNET_VIEW,
+          sendBlocked: false,
+        },
+        currentWallet: { chain_name: ServerChainNameEnum.mainChainName } as any,
+      },
+    });
+    reportRow(0, { valid: true, addressKind: AddressKindEnum.unified });
+    await waitFor(() => expect(feeText()).toMatch(/\d/));
+    fireEvent.click(screen.getByRole("button", { name: /Review & send/ }));
+    await waitFor(() => expect(lastSendConfirmModalProps().modalIsOpen).toBe(true));
+
+    act(() => {
+      injectExternalUri();
+    });
+    await waitFor(() => expect(lastSendConfirmModalProps().modalIsOpen).toBe(false));
+  });
 });

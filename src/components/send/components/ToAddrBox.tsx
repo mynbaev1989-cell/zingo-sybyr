@@ -384,7 +384,9 @@ const ToAddrBox = ({
     !memoLocal &&
     !toaddr.memoReplyTo;
 
-  const requestLine: string = [toaddr.label, toaddr.message].filter(Boolean).join(" / ");
+  const requestLine: string = [toaddr.label, toaddr.message]
+    .filter((part): part is string => Boolean(part) && !looksLikeZnsLabel(part))
+    .join(" / ");
   const shielded: boolean =
     (addressKind === AddressKindEnum.sapling || addressKind === AddressKindEnum.unified) && !publicReceiver;
   const amountShown: string = isNaN(amountLocal) ? "0" : Utils.maxPrecisionTrimmed(amountLocal);

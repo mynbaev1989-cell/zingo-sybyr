@@ -827,4 +827,20 @@ describe("ToAddrBox in a batch", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Check .zcash name via Nym" }));
     expect(await screen.findByText(/Nym mixnet is unavailable/i)).toBeInTheDocument();
   });
+
+  it("suppresses untrusted ZNS-like and bidi-override zcash: URI labels in expanded view", () => {
+    render(
+      <ToAddrBox
+        {...makeProps({
+          toaddr: Object.assign(new ToAddrClass(), {
+            to: "u1attackeraddress000000000000000000000000000",
+            label: "alice.zcash",
+            message: "\u202Ehsacz.bob",
+          }),
+        })}
+      />,
+    );
+    expect(screen.queryByText(/alice\.zcash/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/hsacz\.bob/)).not.toBeInTheDocument();
+  });
 });

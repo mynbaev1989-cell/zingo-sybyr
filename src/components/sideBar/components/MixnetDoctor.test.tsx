@@ -303,5 +303,17 @@ test("Nym ZNS query log masks queried names in Discreet Mode and localizes in Ru
   const panel = await screen.findByTestId("zns-query-log");
   expect(within(panel).queryByText(/almatymeetup\.zcash/)).toBeNull();
   expect(within(panel).getByText(/••••/)).toBeInTheDocument();
+  expect(within(panel).getByText(/поиск/)).toBeInTheDocument();
+  expect(within(panel).getByText(/310 мс/)).toBeInTheDocument();
+  expect(within(panel).getByText("ок")).toBeInTheDocument();
   expect(within(panel).getByText(/Хранится только в ОЗУ/)).toBeInTheDocument();
+
+  // Opening Custom ZNS resolver keeps the Hide query log button available
+  (ipcRenderer.invoke as jest.Mock).mockResolvedValueOnce({ chain: "main", customUrl: null, viewingKey: null });
+  fireEvent.click(screen.getByRole("button", { name: "Свой ZNS-резолвер" }));
+  await screen.findByLabelText("URL своего ZNS-резолвера");
+  const hideBtn = screen.getByRole("button", { name: "Скрыть журнал" });
+  expect(hideBtn).toBeInTheDocument();
+  fireEvent.click(hideBtn);
+  expect(screen.queryByTestId("zns-query-log")).toBeNull();
 });

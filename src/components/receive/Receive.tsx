@@ -9,7 +9,7 @@ import Button from "../ui/Button";
 import { ContextApp } from "../../context/ContextAppState";
 import { addressNames } from "../addressBook/AddressbookImpl";
 import Utils from "../../utils/utils";
-import { lookupNames, matchesChain } from "../../utils/znsReverse";
+import { localizeRouteLabel, lookupNames, matchesChain } from "../../utils/znsReverse";
 import { matchesAllWords } from "../../utils/textSearch";
 import { useI18n } from "../../i18n/i18n";
 import { useDiscreet } from "../common/useDiscreet";
@@ -129,7 +129,7 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
           overflowWrap: "anywhere",
         }}
       >
-        {resolved ? hide(resolved) : status || t("sybyr.receive-check-hint")}
+        {resolved ? hide(localizeRouteLabel(resolved, t)) : status || t("sybyr.receive-check-hint")}
       </span>
     </div>
   );

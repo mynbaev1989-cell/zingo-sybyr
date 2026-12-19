@@ -162,9 +162,17 @@ const AddressBook: React.FC<AddressBookProps> = ({
 
   useEffect(() => {
     let cancelled = false;
+    const startCacheGen = getZnsCacheGeneration();
     (async () => {
       const { _addressError, _addressKind, _isZns, _resolvedAddress } = await validateAddress(currentAddress);
       if (cancelled) return;
+      if (_isZns && getZnsCacheGeneration() !== startCacheGen) {
+        setAddressError(t("addressbook.zns-failed"));
+        setAddressKind(undefined);
+        setIsZns(true);
+        setValidatedAddressKey(null);
+        return;
+      }
       // A ZNS alias is filed under the address it resolves to, which is what
       // History matches a transaction against, so that address replaces it
       // in the field; the alias is proposed as the label, to keep or change.

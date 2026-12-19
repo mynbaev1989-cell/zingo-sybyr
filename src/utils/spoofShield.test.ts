@@ -91,4 +91,15 @@ describe("Sybyr Spoof Shield Layer 3 (local prior-payment memory & address poiso
       lastTime: 1_700_000_000,
     });
   });
+
+  it("catches Testnet P2SH (t2...) address-poisoning lookalikes", () => {
+    const legitT2 = "t2HifwjUj9uyxr9bKNRRWxvuQonWpUBGDKL";
+    const poisonedT2 = "t2HifwjZZZZZZZZZZZZZZZZZZZZZZUBGDKL";
+    const contact = new AddressBookEntryClass("Vault", legitT2, TEST, "ZEC");
+    expect(detectAddressPoisoning(poisonedT2, [contact], [], TEST)).toEqual({
+      address: legitT2,
+      label: "Vault",
+      source: "contact",
+    });
+  });
 });

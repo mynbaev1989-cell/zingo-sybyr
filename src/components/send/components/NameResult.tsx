@@ -2,14 +2,21 @@ import React, { useEffect, useState } from "react";
 import styles from "./NameResult.module.css";
 import Utils from "../../../utils/utils";
 import { useI18n } from "../../../i18n/i18n";
-import { detectSpoofRisk, isBuiltinZnsEndpoint, isZnsAlias, resolveZnsAlias, type ZnsRoute } from "../../../utils/zns";
+import {
+  detectSpoofRisk,
+  getZnsCacheGeneration,
+  isBuiltinZnsEndpoint,
+  isZnsAlias,
+  resolveZnsAlias,
+  type ZnsRoute,
+} from "../../../utils/zns";
 import { ServerChainNameEnum } from "../../appstate";
 
 /** How long the field waits after the last keystroke before it looks a name up. */
 export const NAME_LOOKUP_MS = 350;
 
 /** Text that starts like a Zcash address or URI, never a name. */
-const ADDRESS_LIKE = /^(u1|utest1|uregtest1|zs1|ztestsapling|zregtestsapling|t1|t3|tm|tex|zcash:)/i;
+const ADDRESS_LIKE = /^(u1|utest1|uregtest1|zs1|ztestsapling|zregtestsapling|t1|t2|t3|tm|tex|zcash:)/i;
 /** A name the protocol allows, typed without its suffix. */
 const BARE_NAME = /^[a-z0-9]{1,63}$/;
 
@@ -55,7 +62,7 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
             : t("sybyr.lookup-failed")
           : `${contact ? t("sybyr.lookup-your-contact", { contact }) : t("sybyr.lookup-not-contact")} · ${Utils.trimToSmall(lookup.address, 6)}${
             lookup.route === "nym"
-              ? `${t("sybyr.lookup-via-nym")}${Number.isFinite(lookup.rttMs) ? ` · ${(lookup.rttMs! / 1000).toFixed(1)}s` : ""}`
+              ? `${t("sybyr.lookup-via-nym")}${Number.isFinite(lookup.rttMs) ? ` · ${t("sybyr.seconds-short", { s: (lookup.rttMs! / 1000).toFixed(1) })}` : ""}`
               : lookup.route === "cache"
                 ? t("sybyr.lookup-via-cache")
                 : lookup.route === "clearnet"
@@ -116,9 +123,14 @@ export function useNameLookup(nameQuery: string, chain: ServerChainNameEnum | ""
     setLookup({ kind: "loading", name: nameQuery });
     let cancelled = false;
     const id = setTimeout(async () => {
+      const startCacheGen = getZnsCacheGeneration();
       try {
         const result = await resolveZnsAlias(nameQuery, chain);
         if (cancelled) return;
+        if (getZnsCacheGeneration() !== startCacheGen) {
+          setLookup({ kind: "failed", name: nameQuery, reason: "network" });
+          return;
+        }
         setLookup(
           result.ok
             ? {

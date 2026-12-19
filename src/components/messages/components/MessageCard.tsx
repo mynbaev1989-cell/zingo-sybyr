@@ -2,7 +2,13 @@ import React, { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import routes from "../../../constants/routes.json";
 import { ZcashURITarget } from "../../../utils/uris";
-import { PrivateNameError, parseSybyrReplyTo, resolvePrivateName, stripSybyrReplyTo } from "../../../utils/znsReverse";
+import {
+  PrivateNameError,
+  localizeRouteLabel,
+  parseSybyrReplyTo,
+  resolvePrivateName,
+  stripSybyrReplyTo,
+} from "../../../utils/znsReverse";
 import Button from "../../ui/Button";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import styles from "../Messages.module.css";
@@ -36,7 +42,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
   const { info, fiat, currentWallet, readOnly, setSendTo } = useContext(ContextApp);
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [errorKind, setErrorKind] = useState<"" | "nym" | "not-found" | "generic">("");
   const generation = useRef<symbol | null>(null);
   const memoCopy = useCopy(1500);
 
@@ -49,7 +55,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
     !readOnly && !!currentWallet && (currentWallet.chain_name === "main" || currentWallet.chain_name === "test");
   useEffect(() => {
     setBusy(false);
-    setError("");
+    setErrorKind("");
     return () => {
       generation.current = null;
     };
@@ -60,7 +66,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
     const request = Symbol();
     generation.current = request;
     setBusy(true);
-    setError("");
+    setErrorKind("");
     try {
       const result = await resolvePrivateName(handle, currentWallet.chain_name);
       if (request !== generation.current) return;
@@ -70,18 +76,27 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
       navigate(routes.SEND);
     } catch (err) {
       if (request === generation.current) {
-        setError(
+        setErrorKind(
           err instanceof PrivateNameError && err.reason === "mixnet-unavailable"
-            ? t("sybyr.msg-err-nym")
+            ? "nym"
             : err instanceof PrivateNameError && err.reason === "not-found"
-              ? t("sybyr.msg-err-not-found", { alias: `${handle}.zcash` })
-              : t("sybyr.msg-err-generic"),
+              ? "not-found"
+              : "generic",
         );
       }
     } finally {
       if (request === generation.current) setBusy(false);
     }
   }
+
+  const errorText =
+    errorKind === "nym"
+      ? t("sybyr.msg-err-nym")
+      : errorKind === "not-found" && handle
+        ? t("sybyr.msg-err-not-found", { alias: hide(`${handle}.zcash`) })
+        : errorKind === "generic"
+          ? t("sybyr.msg-err-generic")
+          : "";
 
   const who: string = incoming
     ? t("messages.received")
@@ -124,7 +139,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
                   : "var(--fg-muted)",
             }}
           >
-            {hide(names)}
+            {hide(localizeRouteLabel(names, t))}
           </div>
         )}
         {handle && (
@@ -146,9 +161,9 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
               {t("sybyr.msg-verify-reply")}
             </Button>
           )}
-          {error && (
+          {errorText && (
             <span role="alert" style={{ color: "var(--fg-danger)", fontSize: "var(--text-xs)", overflowWrap: "anywhere" }}>
-              {error}
+              {errorText}
             </span>
           )}
         </div>

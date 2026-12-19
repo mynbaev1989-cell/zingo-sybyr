@@ -3043,8 +3043,11 @@ app.whenReady().then(async () => {
   // - Flatpak: handled declaratively via the manifest .desktop file (sandbox forbids this call).
   // - Windows/Linux packaged: the installer registers it, but calling this too doesn't hurt.
   // - Dev mode on any platform: needed because electron-builder hasn't run.
+  // Skip protocol registration in isolated non-Zingo PC builds (e.g. Zingo Sybyr demo packages)
+  // so launching a demo build never hijacks an existing Zingo PC installation's zcash: handler.
   const isInSandbox = process.mas || !!process.env.FLATPAK_ID;
-  if (!isInSandbox) {
+  const isIsolatedBuild = !process.defaultApp && app.getName() !== "Zingo PC";
+  if (!isInSandbox && !isIsolatedBuild) {
     if (process.defaultApp) {
       // Dev mode on Windows/Linux: register so URIs reach this instance via second-instance.
       // Skipped on macOS: cold-start doesn't work in dev anyway, and registering here would

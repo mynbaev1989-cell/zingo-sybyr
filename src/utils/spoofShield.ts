@@ -26,7 +26,7 @@ const MIN_BODY_LEN = 16;
 const EDGE_CHARS = 5;
 
 const BECH32_PREFIX_RE = /^(utest1|uregtest1|u1|ztestsapling1|zregtestsapling1|zs1|textest1|tex1)/i;
-const BASE58_PREFIX_RE = /^(t1|t3|tm)/;
+const BASE58_PREFIX_RE = /^(t1|t2|t3|tm)/;
 
 type SplitAddress = { prefix: string; body: string; canonical: string };
 

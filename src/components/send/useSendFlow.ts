@@ -249,6 +249,8 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
 
   const recheckGenRef = useRef<number>(0);
   const recheckAbortRef = useRef<AbortController | null>(null);
+  const approvedReviewKeyRef = useRef<string | null>(null);
+  const reviewRowsKey: string = JSON.stringify(rows.map((r: ToAddrClass) => [r.id, r.to, r.amount]));
   const recheckSnapRef = useRef<{ walletId: number | undefined; chain: ServerChainNameEnum; key: string }>({
     walletId: currentWallet?.id,
     chain: serverChainName,
@@ -263,6 +265,7 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
     recheckGenRef.current += 1;
     recheckAbortRef.current?.abort();
     recheckAbortRef.current = null;
+    approvedReviewKeyRef.current = null;
     setCheckingNames(false);
     setModalIsOpen(false);
     setZnsChecks({});
@@ -273,6 +276,17 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
       recheckAbortRef.current = null;
     };
   }, [currentWallet?.id, serverChainName]);
+
+  // If an external zcash: deep link mutates recipients while SendConfirmModal is open in review,
+  // close review immediately so injected recipients cannot bypass recheckZnsContacts or spend locks.
+  useEffect(() => {
+    if (modalIsOpen && approvedReviewKeyRef.current !== null && approvedReviewKeyRef.current !== reviewRowsKey) {
+      approvedReviewKeyRef.current = null;
+      setModalIsOpen(false);
+      setZnsChecks({});
+      setGoneNames([]);
+    }
+  }, [modalIsOpen, reviewRowsKey]);
 
   // A contact saved from a ZNS name holds where the name pointed then. The
   // name is asked again here, so a payment follows the owner to a new address
@@ -307,6 +321,7 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
     // The confirmation says so in place of the review, and offers no send.
     setGoneNames(gone);
     if (gone.length > 0) {
+      approvedReviewKeyRef.current = JSON.stringify(rows.map((r: ToAddrClass) => [r.id, r.to, r.amount]));
       setModalIsOpen(true);
       return;
     }
@@ -316,25 +331,30 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
       nextChecks[id] = { kind: "unchecked", alias };
       return false;
     });
+    let openedRows = rows;
     if (safeMoved.length > 0) {
       const movedById = new Map(safeMoved.map((m) => [m.id, m]));
-      const nextRows = rows.map((r: ToAddrClass) => {
+      openedRows = rows.map((r: ToAddrClass) => {
         const hit = movedById.get(r.id);
         if (!hit) return r;
         return Object.assign(new ToAddrClass(), r, { to: hit.address, znsAlias: hit.alias });
       });
-      replaceRows(nextRows);
+      resetQuote();
+      replaceRows(openedRows);
     }
+    approvedReviewKeyRef.current = JSON.stringify(openedRows.map((r: ToAddrClass) => [r.id, r.to, r.amount]));
     setZnsChecks(nextChecks);
     setModalIsOpen(true);
   };
 
   const closeModal = () => {
+    approvedReviewKeyRef.current = null;
     setModalIsOpen(false);
   };
 
   // Once the payment went out, the contacts follow their names to where it went.
   const sendAndFollowNames = async (sendJson: SendManyJsonType[]): Promise<string> => {
+    approvedReviewKeyRef.current = null;
     const followed = rows.flatMap((toaddr: ToAddrClass) => {
       const check = znsChecks[toaddr.id];
       return check?.kind === "changed" ? [{ alias: check.alias, address: toaddr.to }] : [];

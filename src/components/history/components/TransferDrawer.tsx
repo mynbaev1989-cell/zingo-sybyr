@@ -28,6 +28,7 @@ import { splitReplyTo, transferState, transferStateKey, transferTitleKey } from 
 import { amountSign, itemAmount, KIND_ICON, POOL_FG, POOL_KEY, shorten, type TransferItem } from "./TransferRow";
 import styles from "../History.module.css";
 import { useDiscreet } from "../../common/useDiscreet";
+import { localizeRouteLabel } from "../../../utils/znsReverse";
 
 /** Confirmations before zingolib spends what a transfer brought in. */
 const MIN_CONFIRMATIONS = 3;
@@ -342,7 +343,7 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
                         : "var(--fg-muted)",
                   }}
                 >
-                  {hide(resolvedNames.get(vt.address) ?? "")}
+                  {hide(localizeRouteLabel(resolvedNames.get(vt.address) ?? "", t))}
                 </span>
               }
             />
@@ -427,7 +428,7 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
                               : "var(--fg-muted)",
                         }}
                       >
-                        {hide(resolvedNames.get(r.address) ?? "")}
+                        {hide(localizeRouteLabel(resolvedNames.get(r.address) ?? "", t))}
                       </div>
                     )}
                   </>

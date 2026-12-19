@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { ContextApp } from "../../../context/ContextAppState";
 import { detectSpoofRisk } from "../../../utils/zns";
-import { PrivateNameError, resolvePrivateName, routeLabel } from "../../../utils/znsReverse";
+import { PrivateNameError, localizeRouteLabel, resolvePrivateName, routeLabel } from "../../../utils/znsReverse";
 import { CircleCheckIcon, CircleXIcon } from "lucide-react";
 import { native } from "../../../electronBridge";
 import { useI18n } from "../../../i18n/i18n";
@@ -127,7 +127,7 @@ const VerifyAddressModal = ({ onClose }: VerifyAddressModalProps) => {
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          {route}
+          {localizeRouteLabel(route, t)}
         </p>
       )}
       {mine !== null && (

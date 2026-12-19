@@ -12,7 +12,13 @@ import {
 } from "../../appstate";
 import Utils from "../../../utils/utils";
 import { useCopy } from "../../common/useCopy";
-import { extractZnsName, isSameZnsAlias, lookupZcashMeProfile, type ZnsProfileResult } from "../../../utils/zns";
+import {
+  extractZnsName,
+  isSameZnsAlias,
+  looksLikeZnsLabel,
+  lookupZcashMeProfile,
+  type ZnsProfileResult,
+} from "../../../utils/zns";
 import {
   canonicalZcashAddress,
   detectAddressPoisoning,
@@ -960,7 +966,9 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
   // transfer detail and the address book already use.
   const [expandAddress, setExpandAddress] = useState<boolean>(false);
   const { copy } = useCopy();
-  const requestLine: string = [toaddr.label, toaddr.message].filter(Boolean).join(" / ");
+  const requestLine: string = [toaddr.label, toaddr.message]
+    .filter((part): part is string => Boolean(part) && !looksLikeZnsLabel(part))
+    .join(" / ");
   const memoText: string = `${toaddr.memo ?? ""}${toaddr.memoReplyTo ?? ""}`;
   const priorDate: string =
     priorPayments && priorPayments.lastTime > 0
