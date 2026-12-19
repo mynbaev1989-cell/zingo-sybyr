@@ -65,6 +65,7 @@ const settings = require("electron-settings");
 const storage = require("electron-json-storage");
 const { createServerRegistry } = require("./serverRegistry");
 const { createJournal } = require("./mixnetDoctor");
+const { createZnsIdentity, registerZnsIpc } = require("./znsIdentity");
 const { isOpenablePaymentUri } = require("./paymentUri");
 const { SWAP_FILE_SUFFIX, mergeSwapRecords } = require("./swapImport");
 const { deriveWalletFingerprint, recordKeyForBucket, isV2, encryptV2, decryptV2 } = require("./swapCrypto");
@@ -916,49 +917,22 @@ ipcMain.handle("servers:fetchList", async (_e, chain) => {
   return servers ? { ok: true, servers } : { ok: false };
 });
 
-// Zcash Names Service (ZNS) resolver.
-// Lives in the main process for three reasons that all apply on every platform:
-//   1. The renderer's CSP `connect-src 'self'` blocks fetch() to external hosts.
-//   2. CORS from a file:// origin breaks cross-origin requests.
-//   3. MAS / Flatpak sandboxes grant network access at the app level — main is
-//      the natural place to consume it.
-// The SDK auto-handles endpoint selection and the ZIP-321 protocol details.
-// Clients are cached per chain so we don't reconstruct on every keystroke.
-const ZNS_RESOLVE_TIMEOUT_MS = 5000;
-const znsClients = new Map();
-function getZnsClient(chain) {
-  if (znsClients.has(chain)) return znsClients.get(chain);
-  const network = chain === "main" ? "mainnet" : chain === "test" ? "testnet" : null;
-  if (!network) return null;
-  const { ZNS } = require("zcashname-sdk");
-  const client = new ZNS({ network });
-  znsClients.set(chain, client);
-  return client;
-}
-
-ipcMain.handle("zns:resolve", async (_e, name, chain) => {
-  if (typeof name !== "string" || !/^[a-z0-9]{1,62}$/.test(name)) {
-    return { ok: false, reason: "invalid-name" };
-  }
-  const client = getZnsClient(chain);
-  if (!client) return { ok: false, reason: "unsupported-chain" };
-  // The SDK's fetch takes no abort signal: the deadline stops the wait, not the request.
-  let timer;
-  try {
-    const reg = await Promise.race([
-      client.resolveName(name),
-      new Promise((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("ZNS resolve timed out")), ZNS_RESOLVE_TIMEOUT_MS);
-      }),
-    ]);
-    if (!reg || typeof reg.address !== "string") return { ok: false, reason: "not-found" };
-    return { ok: true, address: reg.address };
-  } catch {
-    return { ok: false, reason: "network" };
-  } finally {
-    clearTimeout(timer);
-  }
-});
+// Zcash Names Service (ZNS) identity: resolve, reverse, zcash.me profile,
+// claim quote, doctor probe and custom resolver. All of it runs here or in Rust,
+// over the Nym bridge, and fails closed when the mixnet is off; see znsIdentity.js.
+// The renderer's CSP `connect-src 'self'` would block these requests anyway.
+registerZnsIpc(
+  ipcMain,
+  createZnsIdentity({
+    getNative,
+    // Used only when a caller opts in with allowClearnet: true.
+    clearnetFetch: (url, init) => net.fetch(url, init),
+    store: {
+      get: (key) => settings.getSync(key),
+      set: (key, value) => settings.setSync(key, value),
+    },
+  }),
+);
 
 ipcMain.handle("loadSettings", async () => {
   const all = settings.getSync("all");
