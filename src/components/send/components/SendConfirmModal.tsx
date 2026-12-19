@@ -12,7 +12,7 @@ import {
 } from "../../appstate";
 import Utils from "../../../utils/utils";
 import { useCopy } from "../../common/useCopy";
-import { isSameZnsAlias, lookupZcashMeProfile, type ZnsProfileResult } from "../../../utils/zns";
+import { extractZnsName, isSameZnsAlias, lookupZcashMeProfile, type ZnsProfileResult } from "../../../utils/zns";
 import routes from "../../../constants/routes.json";
 import getSendManyJSON from "./getSendManyJSON";
 import SendManyJsonType from "./SendManyJSONType";
@@ -139,6 +139,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   const [profileChecksForKey, setProfileChecksForKey] = useState<string>("");
   const [checkingProfiles, setCheckingProfiles] = useState<boolean>(false);
   const [acknowledgedAddressMismatch, setAcknowledgedAddressMismatch] = useState<boolean>(false);
+  const [includeZnsReplyTo, setIncludeZnsReplyTo] = useState<boolean>(false);
 
   // Every opening starts at the review.
   useEffect(() => {
@@ -146,6 +147,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
       setPhase({ kind: "review" });
       setCreating(true);
       setReached("nym");
+      setIncludeZnsReplyTo(false);
     }
   }, [modalIsOpen]);
 
@@ -156,6 +158,12 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   const sendingTotal: number = recipientsTotal + sendFee;
 
   const currentChainName = currentWallet?.chain_name ?? ServerChainNameEnum.mainChainName;
+  const replyToName = currentWallet ? extractZnsName(currentWallet.alias) : null;
+  const replyToTag = includeZnsReplyTo && replyToName ? `sybyr:${replyToName}` : undefined;
+  const replyToMemoTooLong = !!replyToTag && recipients.some((recipient) => {
+    const memo = (recipient.memo || "") + (recipient.memoReplyTo || "");
+    return new TextEncoder().encode(`${replyToTag}${memo ? `\n${memo}` : ""}`).length > 512;
+  });
   const profileLookupKey = JSON.stringify(
     recipients
       .filter((recipient: ToAddrClass) => !!recipient.znsAlias)
@@ -417,7 +425,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   // a decline leaves the review open. The send runs once: a failure is shown,
   // never retried.
   const confirmSend = async () => {
-    if (profileVerificationPending || (profileMismatches.length > 0 && !acknowledgedAddressMismatch)) return;
+    if (profileVerificationPending || replyToMemoTooLong || (profileMismatches.length > 0 && !acknowledgedAddressMismatch)) return;
     setAuthorizing(true);
     let authorized: boolean = false;
     try {
@@ -429,7 +437,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
       showSnackbar(t("send.not-authorized"));
       return;
     }
-    const sendJson: SendManyJsonType[] = getSendManyJSON(sendPageState);
+    const sendJson: SendManyJsonType[] = getSendManyJSON(sendPageState, replyToTag);
     const first: ToAddrClass = recipients[0];
     setSent({
       total: recipientsTotal,
@@ -556,6 +564,26 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
             Checking Zcash.me recipient profiles over Nym…
           </div>
         )}
+
+        {replyToName && (
+          <div className={styles.replyToOption}>
+            <label>
+              <input
+                type="checkbox"
+                checked={includeZnsReplyTo}
+                onChange={(event) => setIncludeZnsReplyTo(event.target.checked)}
+              />
+              Include my ZNS Reply-To ({replyToName})
+            </label>
+            <div className={styles.replyToHelp}>Adds sybyr:{replyToName} to the transaction memo. Off by default.</div>
+            {replyToMemoTooLong && (
+              <div className={styles.znsCloneWarning} role="alert">
+                The Reply-To tag would make a recipient memo exceed the 512-byte limit.
+              </div>
+            )}
+          </div>
+        )}
+
         {profileCloneWarnings.map((recipient: ToAddrClass) => (
           <div className={styles.znsCloneWarning} role="status" key={recipient.id}>
             The Zcash.me profile for {recipient.znsAlias} is unverified and uses a numeric suffix.
@@ -622,7 +650,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
         <Button
           variant={nymOn ? "nym" : "primary"}
           onClick={confirmSend}
-          disabled={authorizing || profileVerificationPending || (profileMismatches.length > 0 && !acknowledgedAddressMismatch)}
+          disabled={authorizing || profileVerificationPending || replyToMemoTooLong || (profileMismatches.length > 0 && !acknowledgedAddressMismatch)}
         >
           {anyChanged ? t("send.confirm-nym-new") : t("sendscreen.confirm-send")}
         </Button>
