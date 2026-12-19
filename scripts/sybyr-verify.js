@@ -185,6 +185,13 @@ function checkLavaMoatPolicyHash() {
       console.log("\n==> [sybyr:verify] Skipping public/znsIdentity.test.js (Track 1 pending Gate 1)");
     }
 
+    const swapSecrets = path.join(ROOT, "src", "swap", "swapKitSecrets.ts");
+    const swapSecretsTemplate = path.join(ROOT, "src", "swap", "swapKitSecrets.copy.ts");
+    if (!fs.existsSync(swapSecrets) && fs.existsSync(swapSecretsTemplate)) {
+      fs.copyFileSync(swapSecretsTemplate, swapSecrets);
+      console.log("\n==> [sybyr:verify] Initialized gitignored src/swap/swapKitSecrets.ts from swapKitSecrets.copy.ts");
+    }
+
     runStep(
       "Jest unit & design-token tests",
       "node",
