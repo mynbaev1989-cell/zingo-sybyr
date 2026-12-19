@@ -1459,7 +1459,7 @@
     "claim-insufficient": "Insufficient spendable balance to cover this claim and network fee.",
     "claim-review-send": "Review in Send",
     "claim-check-nym": "Check via Nym",
-    "claim-available": "{name}.zcash is available via Nym",
+    "claim-available": "No active registration for {name}.zcash (checked via Nym)",
     "claim-price": "The registry price is USD {usd}. Including the 2% buffer, you pay {amount} {currency}. Network fee calculated in Send.",
     "claim-details-summary": "Check the treasury address and memo from your resolver",
     "claim-rename-label": "Use {alias} as my wallet name",
@@ -1567,6 +1567,20 @@
     "doctor-save-resolver": "Save resolver",
     "doctor-restore-default": "Restore default",
     "doctor-err-read": "Could not read the resolver settings",
-    "doctor-err-save": "Could not save this resolver. Use a public HTTPS host on port 443."
+    "doctor-err-save": "Could not save this resolver. Use a public HTTPS host on port 443.",
+    "doctor-details-title": "Technical details",
+    "doctor-details-copy": "Copy report",
+    "doctor-details-close": "Close",
+    "doctor-details-empty": "Nothing has happened yet.",
+    "doctor-details-privacy": "The report holds servers, times and errors, never keys, addresses or balances.",
+    "reverse-none": "No registered names found",
+    "reverse-failed": "Could not check all names. Check Nym and try again.",
+    "send-recipient-aria": "Recipient address",
+    "send-recipient-placeholder": "Unified | Sapling | Transparent | TEX address | name.zec",
+    "send-view-zns": "View on zcashnames.com",
+    "send-amount-aria": "Amount",
+    "send-max-aria": "Set maximum amount",
+    "send-memo-aria": "Memo",
+    "lookup-pay-aria": "Pay {name}"
   }
 }

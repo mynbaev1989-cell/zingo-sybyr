@@ -31,10 +31,43 @@ const ZNS_NAME_RE = /^[a-z0-9]{1,63}$/;
 const ZNS_ALIAS_RE = /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i;
 
 const SPOOF_CHAR_RE = /[^\x20-\x7E]|[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/;
+const INVISIBLE_CHAR_RE = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g;
+const ZNS_CONFUSABLES: Record<string, string> = {
+  // Cyrillic & Greek confusables that can disguise a .zcash / .zec suffix in untrusted URI labels.
+  "\u0430": "a", // а
+  "\u0435": "e", // е
+  "\u0441": "c", // с
+  "\u0437": "z", // з
+  "\u0455": "s", // ѕ
+  "\u04BB": "h", // һ
+  "\u043D": "h", // н
+  "\u03B1": "a", // α
+  "\u03B5": "e", // ε
+  "\u03B6": "z", // ζ
+  "\u03C2": "c", // ς
+  "\u03F2": "c", // ϲ
+  "\uFF0E": ".", // fullwidth full stop
+  "\u2024": ".", // one dot leader
+  "\u3002": ".", // ideographic full stop
+};
 
 /** True when a recipient entry contains non-ASCII or invisible characters. */
 export function detectSpoofRisk(value: string): boolean {
   return SPOOF_CHAR_RE.test(value);
+}
+
+/**
+ * True when an untrusted label (e.g. a zcash: URI `label=` parameter) looks like
+ * a `.zcash` or `.zec` ZNS handle, including Cyrillic/Greek suffix homoglyphs,
+ * fullwidth dots, or zero-width characters split inside the suffix.
+ */
+export function looksLikeZnsLabel(label: string): boolean {
+  const normalized = label
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(INVISIBLE_CHAR_RE, "")
+    .replace(/[\u0430\u0435\u0441\u0437\u0455\u04BB\u043D\u03B1\u03B5\u03B6\u03C2\u03F2\uFF0E\u2024\u3002]/g, (ch) => ZNS_CONFUSABLES[ch] ?? ch);
+  return /\.(?:zcash|zec)(?:\b|$)/i.test(normalized);
 }
 
 const BUILTIN_ZNS_ENDPOINTS = new Set([

@@ -1,6 +1,7 @@
 import React from "react";
 import { screen } from "@testing-library/react";
 import { render } from "../../../test-utils";
+import { StaticI18n } from "../../../i18n/i18n";
 import NameResult, { nameQueryOf } from "./NameResult";
 
 jest.mock("../../../electronBridge");
@@ -71,5 +72,18 @@ describe("NameResult route labels", () => {
       />,
     );
     expect(screen.queryByText(/custom resolver/)).not.toBeInTheDocument();
+  });
+
+  it("localizes accessible button label and Nym route in Russian", () => {
+    render(
+      <StaticI18n language="ru">
+        <NameResult
+          lookup={{ kind: "found", name: "alice.zec", address: "u1alice", route: "nym", rttMs: 1800 }}
+          onPick={onPick}
+        />
+      </StaticI18n>,
+    );
+    expect(screen.getByRole("button", { name: "Оплатить alice.zec" })).toBeInTheDocument();
+    expect(screen.getByText(/через Nym · 1\.8s/)).toBeInTheDocument();
   });
 });

@@ -3,7 +3,7 @@ import styles from "../Send.module.css";
 import { AddressBookEntryClass, AddressKindEnum, ServerChainNameEnum, ToAddrClass } from "../../appstate";
 import Utils from "../../../utils/utils";
 import { ContextApp } from "../../../context/ContextAppState";
-import { detectSpoofRisk, isSameZnsAlias, isZnsAlias, extractZnsName } from "../../../utils/zns";
+import { detectSpoofRisk, isSameZnsAlias, isZnsAlias, extractZnsName, looksLikeZnsLabel } from "../../../utils/zns";
 import { canonicalZcashAddress } from "../../../utils/spoofShield";
 import { shell } from "../../../electronBridge";
 import ContactPicker from "../../common/ContactPicker";
@@ -334,8 +334,9 @@ const ToAddrBox = ({
     // stop the batch, so a problem is not hidden by being folded away.
     const amountProblem: boolean = !!amountError || needsAmount || needsAmountOrMemo;
     const rowHasProblem: boolean = addressIsValid !== 1 || amountProblem || !!memoError;
-    // Never let an untrusted zcash: URI label impersonate a ZNS name (.zcash / .zec) in the collapsed row.
-    const safeRequestLabel = toaddr.label && !/\.(?:zcash|zec)(?:\b|$)/i.test(toaddr.label) ? toaddr.label : "";
+    // Never let an untrusted zcash: URI label impersonate a ZNS name (.zcash / .zec),
+    // including Cyrillic/Greek suffix homoglyphs or invisible characters.
+    const safeRequestLabel = toaddr.label && !looksLikeZnsLabel(toaddr.label) ? toaddr.label : "";
     const name: string =
       (showZns ? znsAlias : shownContactLabel) ||
       safeRequestLabel ||
@@ -486,8 +487,8 @@ const ToAddrBox = ({
         tone={addressTone}
         mono
         className={styles.toInput}
-        aria-label="Recipient address"
-        placeholder="Unified | Sapling | Transparent | TEX address | name.zec"
+        aria-label={t("sybyr.send-recipient-aria")}
+        placeholder={t("sybyr.send-recipient-placeholder")}
         spellCheck={false}
         autoComplete="off"
         value={toLocal}
@@ -501,7 +502,7 @@ const ToAddrBox = ({
             {showZns && (
               <IconButton
                 icon={SquareArrowOutUpRightIcon}
-                label="View on zcashnames.com"
+                label={t("sybyr.send-view-zns")}
                 onClick={() => {
                   const name = encodeURIComponent(extractZnsName(znsAlias) ?? "");
                   const env = serverChainName === ServerChainNameEnum.testChainName ? "&env=testnet" : "";
@@ -607,7 +608,7 @@ const ToAddrBox = ({
             <label className={styles.amountRow}>
               <input
                 type="number"
-                aria-label="Amount"
+                aria-label={t("sybyr.send-amount-aria")}
                 step="any"
                 placeholder="0"
                 className={styles.amountInput}
@@ -636,7 +637,7 @@ const ToAddrBox = ({
               <button
                 type="button"
                 className={styles.maxButton}
-                aria-label="Set maximum amount"
+                aria-label={t("sybyr.send-max-aria")}
                 title={t("sendscreen.max-title")}
                 onClick={() => setMaxAmount(maxAmount)}
               >
@@ -659,7 +660,7 @@ const ToAddrBox = ({
             }
             help={isMemoDisabled ? t("sendscreen.memo-off") : memoError && t(memoError)}
             tone={isMemoDisabled ? (addressIsValid === 1 ? "warning" : "neutral") : memoError ? "invalid" : "neutral"}
-            aria-label="Memo"
+            aria-label={t("sybyr.send-memo-aria")}
             placeholder={t("send.memo-placeholder")}
             rows={4}
             className={styles.memoInput}

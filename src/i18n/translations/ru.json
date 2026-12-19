@@ -1459,7 +1459,7 @@
     "claim-insufficient": "Недостаточно доступного баланса для оплаты регистрации и комиссии сети.",
     "claim-review-send": "Проверить в отправке",
     "claim-check-nym": "Проверить через Nym",
-    "claim-available": "Имя {name}.zcash свободно (проверено через Nym)",
+    "claim-available": "Для {name}.zcash не найдено активной регистрации (проверено через Nym)",
     "claim-price": "Цена реестра: {usd} USD. С учётом буфера 2% к оплате {amount} {currency}. Комиссия сети рассчитывается на экране отправки.",
     "claim-details-summary": "Проверить адрес казначейства и memo от резолвера",
     "claim-rename-label": "Использовать {alias} как имя кошелька",
@@ -1567,6 +1567,20 @@
     "doctor-save-resolver": "Сохранить резолвер",
     "doctor-restore-default": "Сбросить по умолчанию",
     "doctor-err-read": "Не удалось прочитать настройки резолвера",
-    "doctor-err-save": "Не удалось сохранить резолвер. Укажите публичный HTTPS-хост на порту 443."
+    "doctor-err-save": "Не удалось сохранить резолвер. Укажите публичный HTTPS-хост на порту 443.",
+    "doctor-details-title": "Технические подробности",
+    "doctor-details-copy": "Скопировать отчёт",
+    "doctor-details-close": "Закрыть",
+    "doctor-details-empty": "Событий пока нет.",
+    "doctor-details-privacy": "Отчёт содержит серверы, время и ошибки — никогда не ключи, адреса или балансы.",
+    "reverse-none": "Зарегистрированные имена не найдены",
+    "reverse-failed": "Не удалось проверить все имена. Проверьте Nym и повторите попытку.",
+    "send-recipient-aria": "Адрес получателя",
+    "send-recipient-placeholder": "Unified | Sapling | Transparent | TEX адрес | name.zec",
+    "send-view-zns": "Открыть на zcashnames.com",
+    "send-amount-aria": "Сумма",
+    "send-max-aria": "Указать максимальную сумму",
+    "send-memo-aria": "Memo",
+    "lookup-pay-aria": "Оплатить {name}"
   }
 }

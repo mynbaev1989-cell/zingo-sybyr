@@ -86,7 +86,7 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
   return lookup.kind === "found" ? (
     <button
       type="button"
-      aria-label={`Pay ${lookup.name}`}
+      aria-label={t("sybyr.lookup-pay-aria", { name: lookup.name })}
       onClick={() => onPick(lookup.name, lookup.address)}
       className={styles.pickButton}
     >

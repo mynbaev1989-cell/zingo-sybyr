@@ -200,6 +200,7 @@ export const DoctorTechnicalDetails = ({
   doctor: MixnetDoctorHandle;
   closeModal: () => void;
 }) => {
+  const { t } = useI18n();
   const { run } = doctor;
   if (!run) return null;
 
@@ -211,15 +212,15 @@ export const DoctorTechnicalDetails = ({
     <Modal
       isOpen
       onClose={closeModal}
-      title="Technical details"
+      title={t("sybyr.doctor-details-title")}
       size="large"
       footer={
         <>
           <Button variant="quiet" onClick={doctor.copyReport}>
-            Copy report
+            {t("sybyr.doctor-details-copy")}
           </Button>
           <Button variant="primary" onClick={closeModal}>
-            Close
+            {t("sybyr.doctor-details-close")}
           </Button>
         </>
       }
@@ -235,7 +236,7 @@ export const DoctorTechnicalDetails = ({
         </dl>
 
         <div data-testid="mixnet-doctor-journal" className={styles.journal}>
-          {journal.length === 0 && <div className={styles.muted}>Nothing has happened yet.</div>}
+          {journal.length === 0 && <div className={styles.muted}>{t("sybyr.doctor-details-empty")}</div>}
           {journal.map((entry, index) => (
             <div
               key={`${entry.at}-${journal.length - index}`}
@@ -246,7 +247,7 @@ export const DoctorTechnicalDetails = ({
           ))}
         </div>
 
-        <p className={styles.fine}>The report holds servers, times and errors, never keys, addresses or balances.</p>
+        <p className={styles.fine}>{t("sybyr.doctor-details-privacy")}</p>
       </div>
     </Modal>
   );

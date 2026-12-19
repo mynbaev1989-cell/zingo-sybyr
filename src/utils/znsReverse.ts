@@ -145,16 +145,19 @@ export function useZnsReverse(transfers: readonly Transfer[]) {
   const [labels, setLabels] = useState(() => readReverseCache(scope));
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [statusKind, setStatusKind] = useState<"" | "empty" | "error">("");
   const generation = useRef<symbol | null>(null);
 
   useEffect(() => {
     setLabels(readReverseCache(scope));
     setStatus("");
+    setStatusKind("");
     setBusy(false);
     const onClear = () => {
       generation.current = null;
       setLabels(new Map());
       setStatus("");
+      setStatusKind("");
       setBusy(false);
     };
     reverseCacheListeners.add(onClear);
@@ -171,6 +174,7 @@ export function useZnsReverse(transfers: readonly Transfer[]) {
     generation.current = request;
     setBusy(true);
     setStatus("");
+    setStatusKind("");
     setLabels(new Map());
     reverseSessionCache.delete(scope);
     try {
@@ -203,15 +207,17 @@ export function useZnsReverse(transfers: readonly Transfer[]) {
       }
       if (request === generation.current && cacheGen === reverseCacheGen && !found.size) {
         setStatus("No registered names found");
+        setStatusKind("empty");
       }
     } catch {
       if (request === generation.current && cacheGen === reverseCacheGen) {
         setStatus("Could not check all names. Check Nym and try again.");
+        setStatusKind("error");
       }
     } finally {
       if (request === generation.current) setBusy(false);
     }
   }
 
-  return { labels, busy, resolve, status, available: candidates.length > 0 };
+  return { labels, busy, resolve, status, statusKind, available: candidates.length > 0 };
 }

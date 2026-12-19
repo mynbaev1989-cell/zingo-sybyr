@@ -281,15 +281,15 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
             {t("sybyr.resolve-names-nym")}
           </Button>
         )}
-        {reverse.status && (
+        {reverse.statusKind && (
           <span
             role="status"
             style={{
               fontSize: "var(--text-xs)",
-              color: reverse.status.startsWith("Could not") ? "var(--fg-warning)" : "var(--fg-muted)",
+              color: reverse.statusKind === "error" ? "var(--fg-warning)" : "var(--fg-muted)",
             }}
           >
-            {reverse.status}
+            {reverse.statusKind === "error" ? t("sybyr.reverse-failed") : t("sybyr.reverse-none")}
           </span>
         )}
         {hasSwaps && (

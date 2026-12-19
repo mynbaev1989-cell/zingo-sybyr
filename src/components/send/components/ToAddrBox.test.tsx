@@ -711,22 +711,28 @@ describe("ToAddrBox in a batch", () => {
     expect(await screen.findByText("Contact · Bob")).toBeInTheDocument();
   });
 
-  it("blocks untrusted zcash: URI labels ending in .zcash or .zec from impersonating a ZNS name when collapsed", () => {
-    const spoofed = Object.assign(new ToAddrClass(), {
-      to: "u1attacker000000000000000000",
-      amount: 1,
-      label: "alice.zcash",
-    });
-    const { rerender } = render(<ToAddrBox {...makeProps({ toaddr: spoofed, index: 1, total: 2, collapsed: true })} />);
-    expect(screen.queryByText("alice.zcash")).not.toBeInTheDocument();
-    expect(screen.getByText("Recipient")).toBeInTheDocument();
+  it("blocks untrusted zcash: URI labels impersonating .zcash or .zec (including suffix homoglyphs and zero-width chars) while allowing normal Cyrillic labels", () => {
+    for (const label of ["alice.zcash", "аlice.zcash", "alice.z\u0441ash", "alice.z\u0435c", "alice.z\u200Bcash", "alice\uFF0Ezcash"]) {
+      const spoofed = Object.assign(new ToAddrClass(), {
+        to: "u1attacker000000000000000000",
+        amount: 1,
+        label,
+      });
+      const { unmount } = render(<ToAddrBox {...makeProps({ toaddr: spoofed, index: 1, total: 2, collapsed: true })} />);
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
+      expect(screen.getByText("Recipient")).toBeInTheDocument();
+      unmount();
+    }
 
-    const homoglyph = Object.assign(new ToAddrClass(), {
-      to: "u1attacker000000000000000000",
-      amount: 1,
-      label: "аlice.zcash",
-    });
-    rerender(<ToAddrBox {...makeProps({ toaddr: homoglyph, index: 1, total: 2, collapsed: true })} />);
-    expect(screen.queryByText("аlice.zcash")).not.toBeInTheDocument();
+    for (const safeLabel of ["Оплата за кофе", "ИП Иванов А.В."]) {
+      const normal = Object.assign(new ToAddrClass(), {
+        to: "u1merchant000000000000000000",
+        amount: 1,
+        label: safeLabel,
+      });
+      const { unmount } = render(<ToAddrBox {...makeProps({ toaddr: normal, index: 1, total: 2, collapsed: true })} />);
+      expect(screen.getByText(safeLabel)).toBeInTheDocument();
+      unmount();
+    }
   });
 });

@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { render } from "../../../test-utils";
+import { StaticI18n } from "../../../i18n/i18n";
 import MixnetModal from "./MixnetModal";
 import RPC from "../../../rpc/rpc";
 import { clipboard, ipcRenderer, native } from "../../../electronBridge";
@@ -199,4 +200,18 @@ test("distinguishes a custom resolver probe from the built-in ZNS resolver", asy
   await screen.findByText("Connected");
   fireEvent.click(screen.getByRole("button", { name: "Run diagnostics" }));
   expect(await screen.findByText(/Custom ZNS POST via Nym · 410 ms · Synced height 3700000/)).toBeInTheDocument();
+});
+
+test("localizes DoctorTechnicalDetails modal chrome and privacy note in Russian", async () => {
+  render(
+    <StaticI18n language="ru">
+      <MixnetModal modalIsOpen closeModal={jest.fn()} />
+    </StaticI18n>,
+    { contextOverrides: { mixnetView: deriveMixnetView({ mode: "ready" }), currentWallet: wallet as never } },
+  );
+  await screen.findByText("Connected");
+  fireEvent.click(screen.getByRole("button", { name: "Technical details" }));
+  expect(screen.getByText("Технические подробности")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Скопировать отчёт" })).toBeInTheDocument();
+  expect(screen.getByText(/Отчёт содержит серверы, время и ошибки/)).toBeInTheDocument();
 });
