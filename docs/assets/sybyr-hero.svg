@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="360" viewBox="0 0 1200 360"
+     role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">Zingo Sybyr — Private Zcash Name Service inside Zingo PC</title>
+  <desc id="hero-desc">Zingo Sybyr routes .zcash name resolution, Zcash.me profiles, avatars, reverse history lookups, and in-app name claims over in-process Nym 4.0 inside Zingo PC with zero clearnet leaks.</desc>
+
+  <!-- Canvas matching Zingo PC native dark palette -->
+  <rect x="0" y="0" width="1200" height="360" rx="22" fill="#031124" stroke="#193556" stroke-width="2" />
+
+  <!-- Subtle structural vertical divider -->
+  <line x1="656" y1="36" x2="656" y2="324" stroke="#132A46" stroke-width="1.5" />
+
+  <!-- Left column: project identity & verified invariants -->
+  <g id="title-block" transform="translate(52 46)">
+    <!-- Eyebrow context -->
+    <rect x="0" y="0" width="380" height="34" rx="17" fill="#092736" stroke="#17C9A4" stroke-width="1.2" />
+    <circle cx="20" cy="17" r="5" fill="#17C9A4" />
+    <text x="36" y="23" fill="#7BF0D7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600">ZINGO PC · ZNS · IN-PROCESS NYM 4.0</text>
+
+    <!-- Project title -->
+    <text x="0" y="106" fill="#F2F7FC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="56" font-weight="700" letter-spacing="-0.8">Zingo Sybyr</text>
+    <text x="330" y="106" fill="#88A4C2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="24" font-weight="500">(Сыбыр · whisper)</text>
+
+    <!-- Concrete value proposition -->
+    <text x="0" y="154" fill="#C9D9EA" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="22" font-weight="400">Pay .zcash names inside Zingo PC without exposing</text>
+    <text x="0" y="186" fill="#C9D9EA" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="22" font-weight="400">your IP address to name indexers or avatar hosts.</text>
+
+    <!-- Compact verified metrics strip (centered labels) -->
+    <g transform="translate(0 226)">
+      <rect x="0" y="0" width="152" height="38" rx="8" fill="#081C36" stroke="#1E3D62" stroke-width="1.2" />
+      <text x="76" y="25" text-anchor="middle" fill="#29E07B" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600">0 new deps</text>
+
+      <rect x="164" y="0" width="194" height="38" rx="8" fill="#081C36" stroke="#1E3D62" stroke-width="1.2" />
+      <text x="261" y="25" text-anchor="middle" fill="#17C9A4" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600">LavaMoat 0-diff</text>
+
+      <rect x="370" y="0" width="190" height="38" rx="8" fill="#081C36" stroke="#1E3D62" stroke-width="1.2" />
+      <text x="465" y="25" text-anchor="middle" fill="#F4B728" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600">38 + 500 tests</text>
+    </g>
+  </g>
+
+  <!-- Right column: project-native Before vs After route proof -->
+  <g id="route-proof" transform="translate(692 38)">
+    <!-- BEFORE block -->
+    <rect x="0" y="0" width="456" height="104" rx="12" fill="#1C131C" stroke="#E05D5D" stroke-width="1.4" />
+    <text x="20" y="30" fill="#FF9898" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="700">BEFORE · upstream 70630d68</text>
+    <text x="20" y="60" fill="#E6EDF3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">zns:resolve -&gt; direct clearnet fetch()</text>
+    <text x="20" y="88" fill="#F2B8B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">*.supabase.co -&gt; IP leak + CSP break</text>
+
+    <!-- Transition cue -->
+    <line x1="228" y1="104" x2="228" y2="148" stroke="#17C9A4" stroke-width="2.5" />
+    <polygon points="220,140 236,140 228,152" fill="#17C9A4" />
+    <rect x="108" y="112" width="240" height="28" rx="14" fill="#092736" stroke="#17C9A4" stroke-width="1.2" />
+    <text x="228" y="132" text-anchor="middle" fill="#7BF0D7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600">NYM 4.0 · FRESH EXIT</text>
+
+    <!-- AFTER block -->
+    <rect x="0" y="154" width="456" height="130" rx="12" fill="#07222D" stroke="#17C9A4" stroke-width="1.6" />
+    <text x="20" y="184" fill="#29E07B" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="700">AFTER · Zingo Sybyr (fail-closed)</text>
+    <text x="20" y="214" fill="#E6EDF3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">zechariah.zcash -&gt; Rust Nym POST</text>
+    <text x="20" y="242" fill="#E6EDF3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">avatar JPEG     -&gt; Nym data: URI</text>
+    <text x="20" y="270" fill="#7BF0D7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16">clearnetCalls = 0 · UrlRejected · Spoof Shield</text>
+  </g>
+</svg>

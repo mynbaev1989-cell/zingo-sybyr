@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-label="Zingo Sybyr Privacy-First ZNS Identity Architecture">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">Zingo Sybyr Privacy-First ZNS Identity Architecture</title>
+  <desc id="arch-desc">Three-layer Zingo Sybyr architecture: React renderer under SES and CSP, Electron Main znsIdentity.js over 7 typed IPC channels, and Rust Neon plus forked zingolib routing requests through Nym 4.0.</desc>
   <defs>
     <marker id="arrow-gold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#F4B728" />

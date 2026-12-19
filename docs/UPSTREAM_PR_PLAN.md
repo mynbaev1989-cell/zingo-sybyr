@@ -1,0 +1,48 @@
+# Zingo Sybyr: Upstream PR Plan
+
+Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingolib`, `zingolabs/zingo-pc`, and `zcashname-sdk` as small, independent pull requests with zero new npm dependencies and zero `lavamoat/webpack/policy.json` changes.
+
+## PR 1: `zingolabs/zingolib` — Nym `POST`/binary fetch and Windows IPv6 DNS failover
+
+* **Source diff:** [`zingolabs/zingolib:c50a0bdf...mynbaev1989-cell/zingolib:feat/mixnet-post`](https://github.com/zingolabs/zingolib/compare/c50a0bdf1c393eca7a7b9431d723c273582206e2...mynbaev1989-cell:zingolib:feat/mixnet-post)
+* **Findings closed:** `F-02`, `F-07`
+* **Scope:**
+  * Add `NetworkAccess::post_with_timeout` (HTTPS-only, no redirects, `<= 64 KiB` request, `<= 1 MiB` response, fresh Nym exit per call) and `get_with_timeout`.
+  * Expose `LightClient::network_access(&self) -> Option<NetworkAccess>` so Neon callers can clone `NetworkAccess(Arc<Inner>)` without holding `LIGHTCLIENT` read guards across awaits.
+  * Order IPv4 DoH/DoT servers ahead of IPv6 in `crates/netutils/src/dns.rs` (`timeout = 2 s`, `num_concurrent_reqs = 4`) so Windows 11 Teredo `::/0` blackholes fail over in `0.51 s` instead of tripping the `10 s` `INDEXER_CONNECT_TIMEOUT`.
+* **Verification:** `cargo test -p zl-netutils` (`uplink::tests::mixnet_off_refuses_every_get_and_post`, `dns::tests`).
+
+## PR 2: `zingolabs/zingo-pc` — Private Nym 4.0 ZNS transport and lock-free Neon bridge
+
+* **Findings closed:** `F-01`, `F-03`, `F-04`, `F-08`
+* **Scope:**
+  * Add `mixnet_post`, `mixnet_fetch_bytes`, and `set_zns_custom_host` in `native/src/lib.rs` with Rust-enforced HTTPS:443 allowlist (rejecting IP literals, hex-IPv4, trailing dots, and local TLDs) and lock-free `over_mixnet` execution.
+  * Replace clearnet `zns:resolve` in `public/electron.js` with `public/znsIdentity.js` (`7` typed IPC channels, fail closed when Nym is off, bounded RAM cache, automatic failover between `main.zcashnames.com` and `light.zcash.me/zns-mainnet`, strict `defaultVerifyProof` validation).
+  * Keep `public/preload.js` free of raw Nym methods (`Attack A1`).
+* **Verification:** `cargo test --manifest-path native/Cargo.toml zns_guard_tests`, `node public/znsIdentity.test.js` (`38/38`), `node scripts/sybyr-e2e.js --live`.
+
+## PR 3: `zingolabs/zingo-pc` — Zcash.me verification over Nym, Spoof Shield, and 1-tap refresh
+
+* **Findings closed:** `F-05`
+* **Scope:**
+  * Render Zcash.me recipient profiles (`ZnsProfileCard`) with avatars fetched inside Rust over Nym (`PNG`/`JPEG`/`WebP` magic-byte verified `<= 256 KiB`, SVG rejected) so renderer CSP stays locked down.
+  * Block Cyrillic, Greek, Bidi-isolate, and invisible-character spoofs locally in Send, QuickSend, and `VerifyAddressModal`.
+  * Lock `SendConfirmModal` on ZNS vs Zcash.me address mismatches (`Attack A3`) while keeping ZNS as the address source of truth.
+  * Add one-tap shuffled, jittered ZNS contact refresh with review diff in Address Book (`refreshZnsContacts.ts`).
+* **Verification:** `yarn sybyr:verify` (includes `tokens.test.ts` and LavaMoat 0-diff check).
+
+## PR 4: `zingolabs/zingo-pc` — Private reverse lookup, opt-in Reply-To, Mixnet Doctor probe, and in-app ZNS claim
+
+* **Findings closed:** `F-04`, `F-06`
+* **Scope:**
+  * On-demand reverse lookup in History and Messages (`znsReverse.ts`) querying only external `sent` Unified Addresses with shuffle + `150–450 ms` jitter (`0` passive calls on open).
+  * Opt-in `sybyr:<name>` shielded memo Reply-To in `SendConfirmModal` (disabled for `ZNS:*` protocol memos and transparent/Deshielded outputs) with explicit Nym verification in Messages.
+  * Live ZNS JSON-RPC `POST` health probe and custom HTTPS resolver controls in `MixnetDoctor`.
+  * In-app `.zcash` registration (`ClaimZnsModal`) against live built-in `treasury_address`, on-chain verification, and native `renameWallet`.
+
+## Upstream Report: `zcashname-sdk` and ZNS indexers
+
+* **Findings:** `F-04`, `F-08`
+* **Recommended upstream fixes:**
+  1. Validate `proof.index` (safe non-negative integer), `proof.root` / `proof.path` (strict 64-char hex), and caller-expected `name` inside `ZNS.verifyProof()` (`zcashname-sdk@0.12.0`).
+  2. Include Merkle `proof` objects in live `main.zcashnames.com` and `light.zcash.me` responses when `with_proof: true` is requested so wallets can verify registrations trustlessly offline.

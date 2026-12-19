@@ -66,6 +66,8 @@ const filesToInclude = [
   "docs/MEASUREMENTS.md",
   "docs/measurements-raw.json",
   "docs/SYBYR_CONTRACTS.md",
+  "docs/UPSTREAM_PR_PLAN.md",
+  "docs/assets/sybyr-hero.svg",
   "docs/assets/sybyr-architecture.svg",
   "docs/assets/sybyr-mainnet-profile-nym.png",
   "docs/assets/sybyr-testnet-replyto-confirm.png",
