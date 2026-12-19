@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import cstyles from "../../common/Common.module.css";
 import Utils from "../../../utils/utils";
-import { isZnsAlias, resolveZnsAlias } from "../../../utils/zns";
+import { isZnsAlias, resolveZnsAlias, type ZnsRoute } from "../../../utils/zns";
 import { ServerChainNameEnum } from "../../appstate";
 
 /** How long the field waits after the last keystroke before it looks a name up. */
@@ -10,7 +10,7 @@ export const NAME_LOOKUP_MS = 350;
 /** Text that starts like a Zcash address or URI, never a name. */
 const ADDRESS_LIKE = /^(u1|utest1|uregtest1|zs1|ztestsapling|zregtestsapling|t1|t3|tm|tex|zcash:)/i;
 /** A name the protocol allows, typed without its suffix. */
-const BARE_NAME = /^[a-z0-9]{1,62}$/;
+const BARE_NAME = /^[a-z0-9]{1,63}$/;
 
 /** The Zcash Name `text` would be: "maria" reads "maria.zec". Empty when it is no name. */
 export const nameQueryOf = (text: string): string => {
@@ -23,7 +23,7 @@ export const nameQueryOf = (text: string): string => {
 export type NameLookup =
   | { kind: "none" }
   | { kind: "loading"; name: string }
-  | { kind: "found"; name: string; address: string }
+  | { kind: "found"; name: string; address: string; route?: ZnsRoute; rttMs?: number }
   | { kind: "missing"; name: string }
   | { kind: "failed"; name: string };
 
@@ -44,7 +44,15 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
         ? "No one has this name yet. Check the spelling."
         : lookup.kind === "failed"
           ? "Could not look the name up right now."
-          : `${contact ? `Your contact ${contact}` : "Not in your contacts"} · ${Utils.trimToSmall(lookup.address, 6)}`;
+          : `${contact ? `Your contact ${contact}` : "Not in your contacts"} · ${Utils.trimToSmall(lookup.address, 6)}${
+            lookup.route === "nym"
+              ? ` · via Nym${lookup.rttMs != null ? ` · ${(lookup.rttMs / 1000).toFixed(1)}s` : ""}`
+              : lookup.route === "cache"
+                ? " · cache"
+                : lookup.route === "clearnet"
+                  ? " · clearnet"
+                  : ""
+          }`;
   const tone = lookup.kind === "missing" || lookup.kind === "failed" ? cstyles.red : cstyles.sublight;
   const body = (
     <>
@@ -101,7 +109,7 @@ export function useNameLookup(nameQuery: string, chain: ServerChainNameEnum | ""
         if (cancelled) return;
         setLookup(
           result.ok
-            ? { kind: "found", name: nameQuery, address: result.address }
+            ? { kind: "found", name: nameQuery, address: result.address, route: result.route, rttMs: result.rttMs }
             : result.reason === "network" || result.reason === "mixnet-unavailable"
               ? { kind: "failed", name: nameQuery }
               : { kind: "missing", name: nameQuery },
