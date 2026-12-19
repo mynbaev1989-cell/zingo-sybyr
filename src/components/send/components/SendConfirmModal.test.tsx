@@ -326,6 +326,110 @@ describe("SendConfirmModal", () => {
 
     beforeEach(() => authorize.mockReset().mockResolvedValue(true));
 
+
+    it("keeps the ZNS Reply-To option off by default and omits the tag", async () => {
+      const sendTransaction = jest.fn().mockResolvedValue("txid-reply-default");
+      const props = makeProps({ sendTransaction });
+      render(<SendConfirmModal {...props} />, {
+        contextOverrides: { currentWallet: { ...mainnetWallet, alias: "alice.zcash" } },
+      });
+      const checkbox = screen.getByRole("checkbox", { name: /Include my ZNS Reply-To/i });
+      expect(checkbox).not.toBeChecked();
+      fireEvent.click(screen.getByRole("button", { name: /Confirm & send/ }));
+      await waitFor(() => expect(sendTransaction).toHaveBeenCalledTimes(1));
+      expect(sendTransaction.mock.calls[0][0][0].memo).toBeUndefined();
+    });
+
+    it("adds the optional Reply-To tag before the recipient memo", async () => {
+      const sendTransaction = jest.fn().mockResolvedValue("txid-reply");
+      const props = makeProps({ toaddr: { memo: "hello" }, sendTransaction });
+      render(<SendConfirmModal {...props} />, {
+        contextOverrides: { currentWallet: { ...mainnetWallet, alias: "alice.zcash" } },
+      });
+      fireEvent.click(screen.getByRole("checkbox", { name: /Include my ZNS Reply-To/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Confirm & send/ }));
+      await waitFor(() => expect(sendTransaction).toHaveBeenCalledTimes(1));
+      expect(sendTransaction.mock.calls[0][0][0].memo).toBe("sybyr:alice\nhello");
+    });
+
+    it("blocks Attack A3 until acknowledged and always sends to the ZNS address", async () => {
+      const invoke = ipcRenderer.invoke as jest.Mock;
+      const znsAddress = "u1znsregistryaddress000000000000";
+      const profileAddress = "u1profiledifferentaddress000000";
+      const sendTransaction = jest.fn().mockResolvedValue("txid-a3");
+      invoke.mockImplementation(async (channel: string) => {
+        if (channel === "zns:profile") {
+          return {
+            ok: true,
+            profile: {
+              username: "alice",
+              displayName: "Alice",
+              address: profileAddress,
+              addressVerified: true,
+              znsActive: true,
+              isSuffixedClone: false,
+              lastVerifiedAt: null,
+              bio: null,
+              location: null,
+              avatarDataUri: null,
+              links: [],
+            },
+            addressMismatch: true,
+            verdict: "address-mismatch",
+            route: "nym",
+            rttMs: 12,
+          };
+        }
+        return true;
+      });
+      const props = makeProps({ toaddr: { to: znsAddress, znsAlias: "alice.zcash" }, sendTransaction });
+      render(<SendConfirmModal {...props} />, {
+        contextOverrides: { currentWallet: mainnetWallet },
+      });
+      expect(await screen.findByText(/Address mismatch\. ZNS remains the payment source\./)).toBeInTheDocument();
+      const send = screen.getByRole("button", { name: /Confirm & send/ });
+      expect(send).toBeDisabled();
+      fireEvent.click(screen.getByRole("checkbox", { name: /I understand the mismatch/i }));
+      expect(send).toBeEnabled();
+      fireEvent.click(send);
+      await waitFor(() => expect(sendTransaction).toHaveBeenCalledTimes(1));
+      expect(sendTransaction.mock.calls[0][0][0].address).toBe(znsAddress);
+      expect(sendTransaction.mock.calls[0][0][0].address).not.toBe(profileAddress);
+    });
+
+    it("shows the warning for numeric profile clones such as julian-1782", async () => {
+      const invoke = ipcRenderer.invoke as jest.Mock;
+      invoke.mockImplementation(async (channel: string) => {
+        if (channel === "zns:profile") {
+          return {
+            ok: true,
+            profile: {
+              username: "julian-1782",
+              displayName: "Julian",
+              address: "u1julian",
+              addressVerified: false,
+              znsActive: false,
+              isSuffixedClone: true,
+              lastVerifiedAt: null,
+              bio: null,
+              location: null,
+              avatarDataUri: null,
+              links: [],
+            },
+            addressMismatch: false,
+            verdict: "zns-only",
+            route: "nym",
+            rttMs: 9,
+          };
+        }
+        return true;
+      });
+      render(<SendConfirmModal {...makeProps({ toaddr: { to: "u1julian", znsAlias: "julian.zcash" } })} />, {
+        contextOverrides: { currentWallet: mainnetWallet },
+      });
+      expect(await screen.findByText(/profile for julian\.zcash is unverified and uses a numeric suffix/i)).toBeInTheDocument();
+    });
+
     it("Tests that the progress waits for the person to answer the device lock when the send is confirmed.", async () => {
       let answer: (authorized: boolean) => void = () => {};
       authorize.mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
