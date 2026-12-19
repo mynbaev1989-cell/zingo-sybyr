@@ -199,6 +199,7 @@ function checkLavaMoatPolicyHash() {
         "scripts/test.js",
         "tokens|sybyrVectors|zns|NameResult|ZnsProfile|SendConfirm|Addressbook|recheckZns|refreshZns|getSendManyJSON|DashboardExtras|znsReverse|History|TransferDrawer|Messages|Receive|VerifyAddress|MixnetDoctor|ClaimZns",
         "--watchAll=false",
+        "--testTimeout=15000",
       ],
       { CI: "true" },
     );

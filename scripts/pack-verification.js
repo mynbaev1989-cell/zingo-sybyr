@@ -26,6 +26,7 @@ function runCapture(cmd, args) {
     cwd: ROOT,
     shell: false,
     encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
     env: { ...process.env, CI: "true" },
   });
   return res;
@@ -36,13 +37,10 @@ fs.mkdirSync(STAGE_DIR, { recursive: true });
 
 console.log("[pack-verification] Running scripts/sybyr-verify.js...");
 const verifyRes = runCapture(process.execPath, [path.join(ROOT, "scripts", "sybyr-verify.js")]);
-// Scrub local machine workspace path so release verification logs contain no host username/paths.
-const scrubRoot = (text) =>
-  text
-    .split(ROOT)
-    .join("<repo>")
-    .split(ROOT.replace(/\\/g, "/"))
-    .join("<repo>");
+// Scrub local machine workspace path (case-insensitively on Windows) so release logs leak no host username/paths.
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const rootRe = new RegExp(`${escRe(ROOT)}|${escRe(ROOT.replace(/\\/g, "/"))}`, "gi");
+const scrubRoot = (text) => text.replace(rootRe, "<repo>");
 const verifyLog = scrubRoot((verifyRes.stdout || "") + "\n" + (verifyRes.stderr || ""));
 fs.writeFileSync(path.join(STAGE_DIR, "sybyr-verify.log"), verifyLog, "utf8");
 if (verifyRes.status !== 0) {
