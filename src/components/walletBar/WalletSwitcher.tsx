@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
+  AtSignIcon,
   CheckIcon,
   ChevronsUpDownIcon,
   EllipsisIcon,
@@ -25,6 +26,7 @@ import { useI18n } from "../../i18n/i18n";
 import routes from "../../constants/routes.json";
 import Avatar from "../ui/Avatar";
 import Icon from "../ui/Icon";
+import ClaimZnsModal, { type PendingClaim } from "./ClaimZnsModal";
 import RenameWalletModal from "./RenameWalletModal";
 import { runAfterSwitch, runMenuAction, WalletAction } from "../sideBar/menuBridge";
 import styles from "./WalletSwitcher.module.css";
@@ -59,7 +61,8 @@ const WalletSwitcher = ({
   renameWallet,
   compact = false,
 }: WalletSwitcherProps) => {
-  const { currentWallet, wallets, readOnly, openConfirmModal, totalBalance, info } = useContext(ContextApp);
+  const { currentWallet, wallets, readOnly, currentWalletOpenError, openConfirmModal, totalBalance, info } =
+    useContext(ContextApp);
   const syncAll = useContext(SyncAllContext);
   const { hide } = useDiscreet();
   const { t } = useI18n();
@@ -68,18 +71,31 @@ const WalletSwitcher = ({
   const [filter, setFilter] = useState("");
   /** The wallet whose menu is unfolded in the list. */
   const [menuFor, setMenuFor] = useState<number | null>(null);
+  const [claimOpen, setClaimOpen] = useState(false);
+  const [pending, setPending] = useState<PendingClaim | null>(null);
+  const canClaim =
+    !!currentWallet?.id &&
+    !readOnly &&
+    !currentWalletOpenError &&
+    currentWallet.creationType !== CreationTypeEnum.Ufvk &&
+    (currentWallet.chain_name === ServerChainNameEnum.mainChainName ||
+      currentWallet.chain_name === ServerChainNameEnum.testChainName);
+  useEffect(() => {
+    setClaimOpen(false);
+    setPending(null);
+  }, [currentWallet?.id, currentWallet?.chain_name, canClaim]);
   const [renaming, setRenaming] = useState<WalletType | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+      if (!claimOpen && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen((o) => !o);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [claimOpen]);
 
   useEffect(() => {
     if (!open) setMenuFor(null);
@@ -296,6 +312,19 @@ const WalletSwitcher = ({
                 </div>
               ))}
             </div>
+            {canClaim && (
+              <button
+                type="button"
+                className={styles.add}
+                onClick={() => {
+                  setOpen(false);
+                  setClaimOpen(true);
+                }}
+              >
+                <Icon icon={AtSignIcon} size="md" />
+                {pending ? "Check registration" : "Claim .zcash name"}
+              </button>
+            )}
             <button
               type="button"
               className={styles.add}
@@ -310,6 +339,16 @@ const WalletSwitcher = ({
           </div>,
           document.body,
         )}
+      {claimOpen && canClaim && (
+        <ClaimZnsModal
+          key={currentWallet.id}
+          currentWallet={currentWallet}
+          renameWallet={renameWallet}
+          pending={pending}
+          setPending={setPending}
+          onClose={() => setClaimOpen(false)}
+        />
+      )}
       {renaming && (
         <RenameWalletModal
           wallet={renaming}
