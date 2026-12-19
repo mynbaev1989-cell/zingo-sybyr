@@ -1,0 +1,131 @@
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { ContextApp } from "../context/ContextAppState";
+import { ipcRenderer, native } from "../electronBridge";
+
+type Transfer = { type: string; address?: string };
+type Route = "nym" | "cache" | "clearnet";
+type Entry = { names: { name: string }[]; route: Route; rttMs: number };
+type Batch = { ok: true; results: Record<string, Entry> } | { ok: false; reason: string };
+
+export const validZnsName = (name: string) => typeof name === "string" && /^[a-z0-9]{1,63}$/.test(name);
+
+export const matchesChain = (address: string, chain: string) =>
+  typeof address === "string" &&
+  (chain === "main" ? /^u1[a-z0-9]+$/.test(address) : chain === "test" && /^utest1[a-z0-9]+$/.test(address));
+
+export function parseSybyrReplyTo(memo: string): string | null {
+  return /^sybyr:([a-z0-9]{1,63})(?:\r?\n|$)/.exec(memo)?.[1] ?? null;
+}
+
+type Resolution =
+  | { ok: true; address: string; route: Route; rttMs: number; proofVerified?: boolean }
+  | { ok: false; reason: string };
+
+export async function resolvePrivateName(name: string, chain: string) {
+  if (!validZnsName(name) || (chain !== "main" && chain !== "test")) throw new Error("Invalid Zcash name or network");
+  // В старом клиенте zns:resolve работает напрямую. Проверяем поддержку нового IPC без передачи имени.
+  const config = await ipcRenderer.invoke("zns:getResolverConfig", chain);
+  if (config?.chain !== chain) throw new Error("Private resolver unavailable");
+  const result: Resolution = await ipcRenderer.invoke("zns:resolve", name, chain);
+  if (
+    !result.ok ||
+    !matchesChain(result.address, chain) ||
+    result.proofVerified === false ||
+    (result.route !== "nym" && result.route !== "cache")
+  ) {
+    throw new Error("Could not verify this Zcash name");
+  }
+  return result;
+}
+
+export function extractExternalSentUAs(transfers: readonly Transfer[], ownAddresses: Iterable<string>): string[] {
+  const own = new Set(Array.from(ownAddresses, (address) => address.toLowerCase()));
+  const external = new Set<string>();
+  for (const { type, address } of transfers) {
+    if (type === "sent" && typeof address === "string" && /^u(?:test)?1[a-z0-9]+$/.test(address) && !own.has(address)) {
+      external.add(address);
+    }
+  }
+  return [...external];
+}
+
+export function routeLabel(route: Route, rttMs: number): string {
+  if (route === "cache") return "cache";
+  if (route === "clearnet") return "clearnet";
+  return `via Nym · ${(rttMs / 1000).toFixed(1)}s`;
+}
+
+export async function lookupNames(addresses: string[], chain: string): Promise<Map<string, string>> {
+  const response: Batch = await ipcRenderer.invoke("zns:reverse", addresses, chain);
+  if (!response.ok) throw new Error(response.reason);
+  const labels = new Map<string, string>();
+  for (const address of addresses) {
+    const entry = response.results[address];
+    if (!entry || !["nym", "cache", "clearnet"].includes(entry.route)) throw new Error("Missing result");
+    const names = [...new Set(entry.names.map(({ name }) => name).filter(validZnsName))];
+    if (names.length) {
+      labels.set(address, `${names.map((n) => n + ".zcash").join(", ")} · ${routeLabel(entry.route, entry.rttMs)}`);
+    }
+  }
+  return labels;
+}
+
+export function useZnsReverse(transfers: readonly Transfer[]) {
+  const { addressesUnified, currentWallet } = useContext(ContextApp);
+  const chain = currentWallet?.chain_name ?? "";
+  const scope = `${currentWallet?.id}:${chain}`;
+  const candidates = useMemo(() => {
+    const own = addressesUnified.map((a) => a.encoded_address);
+    if (!own.some((a) => matchesChain(a, chain))) return [];
+    return extractExternalSentUAs(transfers, own).filter((a) => matchesChain(a, chain));
+  }, [addressesUnified, transfers, chain]);
+  const [labels, setLabels] = useState(new Map<string, string>());
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const generation = useRef<symbol | null>(null);
+
+  useEffect(() => {
+    setLabels(new Map());
+    setStatus("");
+    setBusy(false);
+    return () => {
+      generation.current = null;
+    };
+  }, [scope]);
+
+  async function resolve() {
+    if (busy || !candidates.length) return;
+    const request = Symbol();
+    generation.current = request;
+    setBusy(true);
+    setStatus("");
+    setLabels(new Map());
+    try {
+      const found = new Map<string, string>();
+      // Полный список своих адресов может ещё загружаться. Проверяем по ключам локально.
+      for (let start = 0; start < candidates.length; start += 20) {
+        const external: string[] = [];
+        for (const address of candidates.slice(start, start + 20)) {
+          if (request !== generation.current) return;
+          const ownership = JSON.parse(await native.check_my_address(address));
+          if (typeof ownership?.is_wallet_address !== "boolean") throw new Error("Unknown ownership");
+          if (!ownership.is_wallet_address) external.push(address);
+        }
+        if (request !== generation.current) return;
+        if (!external.length) continue;
+        // Порядок запросов и случайные задержки задаёт обработчик zns:reverse.
+        const batch = await lookupNames(external, chain);
+        if (request !== generation.current) return;
+        batch.forEach((value, address) => found.set(address, value));
+        setLabels(new Map(found));
+      }
+      if (!found.size) setStatus("No registered names found");
+    } catch {
+      if (request === generation.current) setStatus("Could not check all names. Check Nym and try again.");
+    } finally {
+      if (request === generation.current) setBusy(false);
+    }
+  }
+
+  return { labels, busy, resolve, status, available: candidates.length > 0 };
+}

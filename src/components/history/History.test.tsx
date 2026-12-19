@@ -1,8 +1,11 @@
 import React from "react";
 import { fireEvent, screen, within } from "@testing-library/react";
+import { ipcRenderer, native } from "../../electronBridge";
 import { render } from "../../test-utils";
 import {
   AddressBookEntryClass,
+  UnifiedAddressClass,
+  type WalletType,
   ValueTransferClass,
   ValueTransferKindEnum,
   ValueTransferStatusEnum,
@@ -360,5 +363,48 @@ describe("History — search", () => {
     search("oldest");
     expect(screen.getByText("Oldest")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Load more/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("Private history lookup", () => {
+  const external = "u1external";
+  const options = {
+    currentWallet: { id: 1, chain_name: ServerChainNameEnum.mainChainName } as WalletType,
+    addressesUnified: [new UnifiedAddressClass(0, 0, "u1own", true, true, false)],
+    valueTransfers: ["u1own", "t1example", external, "u1derived", "utest1another"].map((address) =>
+      makeVt({ txid: address, address }),
+    ),
+  };
+  beforeEach(() => {
+    (ipcRenderer.invoke as jest.Mock).mockReset();
+    (native.check_my_address as jest.Mock).mockReset();
+  });
+
+  it("only sends locally confirmed external UAs on click and shows every name in the list and drawer", async () => {
+    (native.check_my_address as jest.Mock).mockImplementation(async (address) =>
+      JSON.stringify({ is_wallet_address: address === "u1derived" }),
+    );
+    (ipcRenderer.invoke as jest.Mock).mockResolvedValue({
+      ok: true,
+      results: { [external]: { names: [{ name: "almaty" }, { name: "astana" }], route: "nym", rttMs: 1234 } },
+    });
+    render(<History />, { contextOverrides: options });
+    expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+    expect(native.check_my_address).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Resolve names via Nym" }));
+    const label = "almaty.zcash, astana.zcash · via Nym · 1.2s";
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(ipcRenderer.invoke).toHaveBeenCalledTimes(1);
+    expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:reverse", [external], "main");
+    fireEvent.click(screen.getByText(external));
+    expect(screen.getAllByText(label)).toHaveLength(2);
+  });
+
+  it("fails closed on ownership errors", async () => {
+    (native.check_my_address as jest.Mock).mockRejectedValueOnce(new Error("wallet locked"));
+    render(<History />, { contextOverrides: options });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve names via Nym" }));
+    expect(await screen.findByText(/Could not check/)).toBeInTheDocument();
+    expect(ipcRenderer.invoke).not.toHaveBeenCalled();
   });
 });

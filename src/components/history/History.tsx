@@ -8,6 +8,7 @@ import { useFreshTxids } from "../sideBar/freshRows";
 import TransferRow, { TransferTableHead, type TransferItem } from "./components/TransferRow";
 import SwapDrawer from "./components/SwapDrawer";
 import TransferDrawer from "./components/TransferDrawer";
+import { useZnsReverse } from "../../utils/znsReverse";
 import { matchesAllWords } from "../../utils/textSearch";
 import { formatMonth } from "../../utils/dates";
 import { swapRecordSearchText, valueTransferSearchText } from "./historySearchText";
@@ -86,6 +87,7 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
   const swapRecords = useSwapRecords();
   const freshTxids = useFreshTxids("history");
   const mergedValueTransfers = useValueTransfersWithSwaps(valueTransfers);
+  const reverse = useZnsReverse(valueTransfers);
   const contactOf = useMemo(() => addressNames(addressBook), [addressBook]);
 
   const hasSwaps = swapRecords.length > 0;
@@ -192,6 +194,10 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
       );
       lastMonth = month;
     }
+    const resolved = (item.recipients ?? [item.vt])
+      .filter((vt) => vt.type === ValueTransferKindEnum.sent)
+      .map((vt) => vt.address && reverse.labels.get(vt.address))
+      .filter(Boolean);
     rows.push(
       <TransferRow
         key={item.key}
@@ -206,6 +212,15 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
         fresh={freshTxids.has(item.vt.txid)}
       />,
     );
+    if (resolved.length) {
+      rows.push(
+        <tr key={`names-${item.key}`}>
+          <td colSpan={5} style={{ color: "var(--fg-muted)", overflowWrap: "anywhere" }}>
+            {resolved.join(" · ")}
+          </td>
+        </tr>,
+      );
+    }
   }
 
   return (
@@ -238,6 +253,12 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
             { value: "memo", label: t("dashboard.filter-memos") },
           ]}
         />
+        {reverse.available && (
+          <Button variant="secondary" size="small" busy={reverse.busy} onClick={reverse.resolve}>
+            Resolve names via Nym
+          </Button>
+        )}
+        {reverse.status && <span role="status">{reverse.status}</span>}
         {hasSwaps && (
           <label className={styles.groupSwitch} title={t("history.group-hint")}>
             <span>{t("history.group-swaps")}</span>
@@ -319,6 +340,7 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
       {!!openItem && openItem.vt.type !== ValueTransferKindEnum.swap && (
         <TransferDrawer
           item={openItem}
+          resolvedNames={reverse.labels}
           index={openIndex}
           length={shown.length}
           move={move}

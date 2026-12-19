@@ -34,6 +34,7 @@ const MIN_CONFIRMATIONS = 3;
 
 type TransferDrawerProps = {
   item: TransferItem;
+  resolvedNames?: ReadonlyMap<string, string>;
   /** Where the row sits in the list on screen, and how long that list is. */
   index: number;
   length: number;
@@ -45,7 +46,15 @@ type TransferDrawerProps = {
 };
 
 /** A transfer's detail, beside the list it was opened from. */
-const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, move, onClose, contactOf }) => {
+const TransferDrawer: React.FC<TransferDrawerProps> = ({
+  item,
+  index,
+  length,
+  move,
+  onClose,
+  contactOf,
+  resolvedNames,
+}) => {
   const { t, language } = useI18n();
   const { hide } = useDiscreet();
   const navigate = useNavigate();
@@ -318,6 +327,9 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, mo
               }
             />
           )}
+          {sent && !recipients && vt.address && resolvedNames?.has(vt.address) && (
+            <DetailRow label="Zcash names" stack value={resolvedNames.get(vt.address)} />
+          )}
           {(poolsFrom.length > 0 || poolsTo.length > 0) && (
             <DetailRow
               label={t("history.pool")}
@@ -382,7 +394,12 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, mo
             {recipients.map((r, i) => (
               <DetailRow
                 key={`${r.address}-${i}`}
-                label={(r.address && contactOf.get(r.address)) || shorten(r.address ?? "")}
+                label={
+                  <>
+                    {(r.address && contactOf.get(r.address)) || shorten(r.address ?? "")}
+                    {r.address && resolvedNames?.has(r.address) && <div>{resolvedNames.get(r.address)}</div>}
+                  </>
+                }
                 value={hide(`${Utils.maxPrecisionTrimmed(r.amount)} ${info.currencyName}`)}
               />
             ))}
