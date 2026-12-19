@@ -1185,6 +1185,39 @@ test("R10-02: Mainnet resolve({ builtInOnly: true }) fails closed on conflicting
   assert.strictEqual(okAgree.address, A1);
 });
 
+test("R11-01: Mainnet claimInfo marks name taken when secondary built-in indexer reports it, and profile canonicalizes uppercase Bech32m UAs", async () => {
+  const T1 = "u1" + "t".repeat(70);
+  const takenOnSecondary = fakeNative({
+    post: (url, body) => {
+      if (body.method === "status") return rpcOk({ treasury_address: T1 });
+      return url.includes("zcashnames.com") ? rpcOk(null) : rpcOk({ address: UA_MAIN, name: "zingosybyr" });
+    },
+  });
+  const quote = await make(takenOnSecondary).zns.claimInfo("zingosybyr", "1y", UA_MAIN, "main", { zecUsdPrice: 600 });
+  assert.strictEqual(quote.ok, true);
+  assert.strictEqual(quote.available, false);
+
+  const upperProfileNative = fakeNative({
+    bytes: () => ({
+      status: 200,
+      content_type: "application/json",
+      rtt_ms: 800,
+      body_base64: Buffer.from(
+        JSON.stringify({
+          username: "zechariah",
+          address: UA_MAIN,
+          address_verified: true,
+          zns_active: true,
+        }),
+      ).toString("base64"),
+    }),
+  });
+  const prof = await make(upperProfileNative).zns.profile("zechariah", "main", { znsAddress: UA_MAIN.toUpperCase() });
+  assert.strictEqual(prof.ok, true);
+  assert.strictEqual(prof.addressMismatch, false);
+  assert.strictEqual(prof.verdict, "verified-match");
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

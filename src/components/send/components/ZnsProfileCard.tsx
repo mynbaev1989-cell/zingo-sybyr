@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ServerChainNameEnum } from "../../appstate";
 import { useI18n } from "../../../i18n/i18n";
+import { canonicalZcashAddress } from "../../../utils/spoofShield";
 import { lookupZcashMeProfile, type ZnsProfileResult } from "../../../utils/zns";
 import styles from "./ZnsProfileCard.module.css";
 
@@ -88,7 +89,7 @@ const ZnsProfileCard: React.FC<ZnsProfileCardProps> = ({ name, chain, znsAddress
   }
 
   const profile = result.profile;
-  const mismatch = result.addressMismatch || profile.address !== znsAddress;
+  const mismatch = result.addressMismatch || canonicalZcashAddress(profile.address) !== canonicalZcashAddress(znsAddress);
   const tone = mismatch
     ? styles.danger
     : result.verdict === "clearnet-warning" || profile.isSuffixedClone

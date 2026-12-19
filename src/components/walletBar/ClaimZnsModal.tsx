@@ -56,7 +56,12 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
   const terms = [1, 2, 3, 4, 5]
     .map((years) => ({
       value: years + "y",
-      label: years === 1 ? t("sybyr.claim-period-1y") : t("sybyr.claim-period-ny", { years }),
+      label:
+        years === 1
+          ? t("sybyr.claim-period-1y")
+          : years === 5
+            ? t("sybyr.claim-period-5y")
+            : t("sybyr.claim-period-ny", { years }),
     }))
     .concat({ value: "forever", label: t("sybyr.claim-period-forever") });
   const chain = currentWallet.chain_name;
@@ -200,7 +205,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
       return;
     }
     const target = new ZcashURITarget(quote.treasuryAddress, ready / 1e8, quote.memo);
-    target.label = "ZNS claim · " + name + ".zcash";
+    target.label = t("sybyr.claim-target-label", { alias: `${name}.zcash` });
     target.message = t("sybyr.claim-target-message");
     setPending({
       quote,

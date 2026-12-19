@@ -590,9 +590,10 @@ function createZnsIdentity(deps) {
       avatarDataUri: avatar.dataUri,
       links,
     };
-    const znsAddress = opts && typeof opts.znsAddress === "string" ? opts.znsAddress : null;
+    const znsAddress = opts && typeof opts.znsAddress === "string" ? opts.znsAddress.trim() : null;
+    const canonicalUa = (a) => (/^(?:utest1|uregtest1|u1)/i.test(a) ? a.toLowerCase() : a);
     // ZNS is the source of truth; zcash.me only decorates it.
-    const addressMismatch = znsAddress !== null && znsAddress !== address;
+    const addressMismatch = znsAddress !== null && canonicalUa(znsAddress) !== canonicalUa(address);
     let verdict = "zns-only";
     if (addressMismatch) verdict = "address-mismatch";
     else if (res.route === "clearnet") verdict = "clearnet-warning";
@@ -646,12 +647,34 @@ function createZnsIdentity(deps) {
       ) {
         return { ok: false, reason: "network" };
       }
+      let available = found.result === null;
+      if (available) {
+        // Cross-check reachable secondary built-in Mainnet indexers so a lagging primary
+        // cannot report an already-registered name as available.
+        const resolvePeers = ENDPOINTS[c].filter((ep) => ep !== found.endpoint);
+        for (const peer of resolvePeers) {
+          try {
+            const peerRes = await postJson(
+              peer,
+              { jsonrpc: "2.0", id: 1, method: "resolve", params: { query: name } },
+              opts,
+            );
+            const peerAddr = peerRes.result && peerRes.result.address;
+            if (typeof peerAddr === "string" && UA_RE[c].test(peerAddr)) {
+              available = false;
+              break;
+            }
+          } catch {
+            // Preserve failover if the secondary built-in indexer is unreachable.
+          }
+        }
+      }
       const usdPrice = claimUsd(name, term);
       const zecUsd = opts && opts.zecUsdPrice;
       return {
         ok: true,
         name,
-        available: found.result === null,
+        available,
         treasuryAddress: treasury,
         memo,
         term,

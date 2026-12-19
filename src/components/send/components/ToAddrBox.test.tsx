@@ -711,8 +711,22 @@ describe("ToAddrBox in a batch", () => {
     expect(await screen.findByText("Contact · Bob")).toBeInTheDocument();
   });
 
-  it("blocks untrusted zcash: URI labels impersonating .zcash or .zec (including suffix homoglyphs and zero-width chars) while allowing normal Cyrillic labels", () => {
-    for (const label of ["alice.zcash", "аlice.zcash", "alice.z\u0441ash", "alice.z\u0435c", "alice.z\u200Bcash", "alice\uFF0Ezcash"]) {
+  it("blocks untrusted zcash: URI labels impersonating .zcash or .zec (including bidi overrides, soft hyphens, and suffix homoglyphs) while allowing normal Cyrillic labels", () => {
+    for (const label of [
+      "alice.zcash",
+      "аlice.zcash",
+      "alice.z\u0441ash",
+      "alice.z\u0435c",
+      "alice.z\u200Bcash",
+      "alice\uFF0Ezcash",
+      "alice.z\u00ADec",
+      "alice.z\u034Fec",
+      "alice.z\u2066ec\u2069",
+      "alice\u202Ecez.",
+      "ALICE.ZCAS\u0397",
+      "alice.zcas\u0570",
+      "alice\u2027zec",
+    ]) {
       const spoofed = Object.assign(new ToAddrClass(), {
         to: "u1attacker000000000000000000",
         amount: 1,

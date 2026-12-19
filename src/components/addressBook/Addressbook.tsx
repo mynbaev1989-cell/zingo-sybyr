@@ -444,27 +444,45 @@ const AddressBook: React.FC<AddressBookProps> = ({
   );
 
   const refreshGenRef = useRef<number>(0);
+  const refreshAbortRef = useRef<AbortController | null>(null);
+  const refreshingRef = useRef<boolean>(false);
   useEffect(() => {
     refreshGenRef.current += 1;
+    refreshAbortRef.current?.abort();
+    refreshAbortRef.current = null;
+    refreshingRef.current = false;
     setRefreshingZns(false);
     setZnsRefreshReview(null);
     return () => {
       refreshGenRef.current += 1;
+      refreshAbortRef.current?.abort();
+      refreshAbortRef.current = null;
+      refreshingRef.current = false;
     };
   }, [currentWallet?.id, currentChain]);
 
   const refreshContacts = async () => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
     const gen = ++refreshGenRef.current;
     const startCacheGen = getZnsCacheGeneration();
+    refreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    refreshAbortRef.current = controller;
     setRefreshingZns(true);
     try {
       const result = await refreshZnsContacts(refreshableZnsContacts, currentChain, {
         cancelled: () => refreshGenRef.current !== gen || getZnsCacheGeneration() !== startCacheGen,
+        signal: controller.signal,
       });
       if (refreshGenRef.current !== gen || getZnsCacheGeneration() !== startCacheGen) return;
       setZnsRefreshReview(result);
     } finally {
-      if (refreshGenRef.current === gen) setRefreshingZns(false);
+      if (refreshAbortRef.current === controller) refreshAbortRef.current = null;
+      if (refreshGenRef.current === gen) {
+        refreshingRef.current = false;
+        setRefreshingZns(false);
+      }
     }
   };
 

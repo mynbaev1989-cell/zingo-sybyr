@@ -11,6 +11,7 @@ import SendManyJsonType from "./components/SendManyJSONType";
 import RecipientStatusType from "./components/RecipientStatusType";
 import { recipientsToSendManyJSON } from "./components/getSendManyJSON";
 import { recheckZnsContacts, ZnsCheckType } from "./recheckZnsContacts";
+import { getZnsCacheGeneration } from "../../utils/zns";
 import { matchesChain } from "../../utils/znsReverse";
 
 export const ZATS_PER_ZEC: number = 10 ** 8;
@@ -278,6 +279,7 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
   // and the confirmation says it did; a name nobody holds any more stops it.
   const openModal = async () => {
     const gen = ++recheckGenRef.current;
+    const startCacheGen = getZnsCacheGeneration();
     recheckAbortRef.current?.abort();
     const controller = new AbortController();
     recheckAbortRef.current = controller;
@@ -294,6 +296,7 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
     }
     if (
       recheckGenRef.current !== gen ||
+      getZnsCacheGeneration() !== startCacheGen ||
       recheckSnapRef.current.walletId !== snap.walletId ||
       recheckSnapRef.current.chain !== snap.chain ||
       recheckSnapRef.current.key !== snap.key

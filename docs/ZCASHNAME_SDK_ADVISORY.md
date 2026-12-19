@@ -75,7 +75,7 @@ As a result, `isValidUnifiedAddress("u1")` and `isValidUnifiedAddress("u1x:12345
 - `5` zats becomes `amount=5e-8`.
 - `listCommission({ tiers: [1234567] })` returns `123456.70000000001`, and the URI gets `amount=0.0012345670000000002`.
 
-ZIP-321 allows neither form. This happens only when the lowest pricing tier is not a multiple of 10 zats. We did not check the live tiers.
+ZIP-321 allows neither form. Scientific notation affects any amount under 100 zats (even multiples of 10, e.g. `tiers: [100]` -> `amount=1e-7`); `>8`-decimal commissions occur when the lowest pricing tier is not a multiple of 10 zats. We did not check the live tiers.
 
 ### ZNS-07: signature helpers throw on bad base64
 

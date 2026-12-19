@@ -55,6 +55,7 @@
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   color: var(--fg-default);
+  overflow-wrap: anywhere;
 }
 
 /* Room for four icons: the name link, clear, scan and contacts. */

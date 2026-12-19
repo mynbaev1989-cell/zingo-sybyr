@@ -64,18 +64,23 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
   const [status, setStatus] = useState("");
   const [failed, setFailed] = useState(false);
   const genRef = React.useRef(0);
+  const busyRef = React.useRef(false);
   React.useEffect(() => {
     genRef.current += 1;
+    busyRef.current = false;
     setBusy(false);
     setResolved("");
     setStatus("");
     setFailed(false);
     return () => {
       genRef.current += 1;
+      busyRef.current = false;
     };
   }, [address, chain]);
 
   const check = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     const gen = ++genRef.current;
     setBusy(true);
     setResolved("");
@@ -95,7 +100,10 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
       setFailed(true);
       setStatus(t("sybyr.receive-err"));
     } finally {
-      if (genRef.current === gen) setBusy(false);
+      if (genRef.current === gen) {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
   };
 

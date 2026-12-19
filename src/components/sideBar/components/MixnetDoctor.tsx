@@ -78,6 +78,7 @@ export type MixnetDoctorHandle = {
 /** Reads what main has recorded about the mixnet while the Mixnet screen is open. */
 export function useMixnetDoctor(): MixnetDoctorHandle {
   const { currentWallet, info } = useContext(ContextApp);
+  const { t } = useI18n();
   const serverUri: string = currentWallet?.uri || info.serverUri || "";
   const chainName: string = currentWallet?.chain_name ?? "";
   const [state, setState] = useState<DoctorState | null>(null);
@@ -177,7 +178,7 @@ export function useMixnetDoctor(): MixnetDoctorHandle {
 
   const copyReport = () => {
     if (!run) return;
-    copy(doctorReport(run), "Report copied to clipboard");
+    copy(doctorReport(run), t("mixnetdoctor.report-copied"));
   };
 
   return {
@@ -258,6 +259,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
   const [config, setConfig] = useState<ResolverConfig | null>(null);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState("");
   const mounted = useRef(true);
   useEffect(() => {
@@ -270,6 +272,8 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
   const key = probe ? probe.viewingKey : config?.viewingKey;
 
   async function edit() {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setError("");
     setBusy(true);
     try {
@@ -281,11 +285,14 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
     } catch {
       if (mounted.current) setError(t("sybyr.doctor-err-read"));
     } finally {
+      busyRef.current = false;
       if (mounted.current) setBusy(false);
     }
   }
 
   async function save(value: string | null) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -301,6 +308,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
     } catch {
       if (mounted.current) setError(t("sybyr.doctor-err-save"));
     } finally {
+      busyRef.current = false;
       if (mounted.current) setBusy(false);
     }
   }
@@ -369,6 +377,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
             <Button
               variant="secondary"
               size="small"
+              busy={busy}
               disabled={!canSave}
               onClick={() => save(url.trim())}
             >
@@ -377,6 +386,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
             <Button
               variant="quiet"
               size="small"
+              busy={busy}
               disabled={!config.customUrl || doctor.running || busy}
               onClick={() => save(null)}
             >

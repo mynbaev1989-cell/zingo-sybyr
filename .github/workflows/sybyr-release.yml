@@ -38,15 +38,18 @@ jobs:
         include:
           - runner: ubuntu-22.04
             platform: linux
-            build_cmd: node scripts/stage-ses.js && yarn build-linux && npx electron-builder -l AppImage -c.extraMetadata.main=build/electron.js -c.afterSign=null -c.afterAllArtifactBuild=null --publish never
+            build_cmd: node scripts/stage-ses.js && yarn build-linux
+            builder_args: -l AppImage --publish never
             glob: "dist/*.AppImage"
           - runner: windows-latest
             platform: win-x64
-            build_cmd: node scripts/stage-ses.js && yarn build-win-x64 && node scripts/stage-vcruntime.js --arch x64 && node scripts/check-win-arch.js --arch x64 && npx electron-builder -w zip --x64 -c.extraMetadata.main=build/electron.js -c.afterSign=null -c.afterAllArtifactBuild=null -c.win.azureSignOptions=null --publish never
+            build_cmd: node scripts/stage-ses.js && yarn build-win-x64 && node scripts/stage-vcruntime.js --arch x64 && node scripts/check-win-arch.js --arch x64
+            builder_args: -w zip --x64 --publish never
             glob: "dist/*.zip"
           - runner: macos-14
             platform: mac-arm64
-            build_cmd: node scripts/stage-ses.js && LZMA_API_STATIC=1 yarn build-mac-arm64 && npx electron-builder -m dmg --arm64 -c.extraMetadata.main=build/electron.js -c.afterSign=null -c.afterAllArtifactBuild=null -c.mac.identity=null --publish never
+            build_cmd: node scripts/stage-ses.js && LZMA_API_STATIC=1 yarn build-mac-arm64
+            builder_args: -m dmg --arm64 --publish never
             glob: "dist/*.dmg"
     steps:
       - uses: actions/checkout@v4
@@ -61,11 +64,29 @@ jobs:
           cmake-version: "latest"
       - name: Install dependencies
         run: yarn setup
-      - name: Build unsigned demo package
+      - name: Build and package unsigned demo binary
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         shell: bash
-        run: ${{ matrix.build_cmd }}
+        run: |
+          ${{ matrix.build_cmd }}
+          CFG="$RUNNER_TEMP/electron-builder-unsigned.json"
+          node -e '
+            const fs = require("fs");
+            const build = JSON.parse(fs.readFileSync("package.json", "utf8")).build;
+            build.extraMetadata = { ...(build.extraMetadata || {}), main: "build/electron.js" };
+            build.afterSign = null;
+            build.afterAllArtifactBuild = null;
+            if (build.win) {
+              build.win.azureSignOptions = null;
+              build.win.signExecutable = false;
+            }
+            if (build.mac) {
+              build.mac.identity = null;
+            }
+            fs.writeFileSync(process.argv[1], JSON.stringify(build, null, 2));
+          ' "$CFG"
+          npx electron-builder ${{ matrix.builder_args }} -c "$CFG"
       - uses: actions/upload-artifact@v4
         with:
           name: sybyr-${{ matrix.platform }}
@@ -87,10 +108,18 @@ jobs:
       - name: Create Draft GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
         run: |
-          TAG="${{ github.event.inputs.tag }}"
-          gh release delete "$TAG" --yes || true
+          if [[ ! "$TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Invalid release tag: $TAG" >&2
+            exit 1
+          fi
+          if [ "$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null || true)" = "true" ]; then
+            gh release delete "$TAG" --yes
+          fi
           gh release create "$TAG" release-assets/* \
             --draft \
+            --target "$GITHUB_SHA" \
             --title "Zingo Sybyr — ${TAG}" \
             --notes "Unsigned cross-platform Zingo Sybyr builds (Windows x64 ZIP, Linux x64 AppImage, macOS arm64 DMG), verification bundle, and SHA256SUMS.txt built directly from commit ${GITHUB_SHA}."

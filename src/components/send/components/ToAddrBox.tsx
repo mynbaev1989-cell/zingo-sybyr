@@ -3,7 +3,14 @@ import styles from "../Send.module.css";
 import { AddressBookEntryClass, AddressKindEnum, ServerChainNameEnum, ToAddrClass } from "../../appstate";
 import Utils from "../../../utils/utils";
 import { ContextApp } from "../../../context/ContextAppState";
-import { detectSpoofRisk, isSameZnsAlias, isZnsAlias, extractZnsName, looksLikeZnsLabel } from "../../../utils/zns";
+import {
+  detectSpoofRisk,
+  isSameZnsAlias,
+  isZnsAlias,
+  extractZnsName,
+  getZnsCacheGeneration,
+  looksLikeZnsLabel,
+} from "../../../utils/zns";
 import { canonicalZcashAddress } from "../../../utils/spoofShield";
 import { lookupVerifiedAddressName, matchesChain } from "../../../utils/znsReverse";
 import { shell } from "../../../electronBridge";
@@ -239,22 +246,32 @@ const ToAddrBox = ({
     matchesChain(canonicalZcashAddress(toLocal), serverChainName);
 
   const checkPastedAddressName = async () => {
-    if (reverseBusy || !canCheckPastedName) return;
+    if (reverseBusy || reverseReqRef.current !== null || !canCheckPastedName) return;
     const req = Symbol();
+    const startCacheGen = getZnsCacheGeneration();
     const target = canonicalZcashAddress(toLocal);
     reverseReqRef.current = req;
     setReverseBusy(true);
     setReverseStatus("");
     try {
       const result = await lookupVerifiedAddressName(target, serverChainName);
-      if (reverseReqRef.current !== req || canonicalZcashAddress(toLocalRef.current) !== target) return;
+      if (
+        reverseReqRef.current !== req ||
+        getZnsCacheGeneration() !== startCacheGen ||
+        canonicalZcashAddress(toLocalRef.current) !== target
+      ) {
+        return;
+      }
       if (result.ok) {
         setZnsAlias(result.alias);
       } else {
         setReverseStatus(result.reason);
       }
     } finally {
-      if (reverseReqRef.current === req) setReverseBusy(false);
+      if (reverseReqRef.current === req) {
+        reverseReqRef.current = null;
+        setReverseBusy(false);
+      }
     }
   };
 
@@ -424,7 +441,13 @@ const ToAddrBox = ({
       ZNS · {znsAlias}
     </Badge>
   ) : shownContactLabel ? (
-    <Badge tone="contact">{t("sendscreen.contact-tag", { name: shownContactLabel })}</Badge>
+    <Badge
+      tone="contact"
+      title={shownContactLabel}
+      style={{ display: "inline-block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}
+    >
+      {t("sendscreen.contact-tag", { name: shownContactLabel })}
+    </Badge>
   ) : addressKind !== undefined ? (
     <Badge tone={shielded ? "accent" : "transparent"}>
       {publicReceiver ? ADDRESS_KIND_LABEL[AddressKindEnum.transparent] : ADDRESS_KIND_LABEL[addressKind]}
@@ -617,7 +640,7 @@ const ToAddrBox = ({
         </div>
       )}
 
-      {znsAlias && <ZnsProfileCard name={znsAlias} chain={serverChainName} znsAddress={toLocal} />}
+      {znsAlias && <ZnsProfileCard name={znsAlias} chain={serverChainName} znsAddress={canonicalZcashAddress(toLocal)} />}
 
       {scanOpen && (
         <ScanQrModal

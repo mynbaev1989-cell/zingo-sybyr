@@ -104,4 +104,28 @@ describe("refreshZnsContacts", () => {
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ updates: [], unchanged: 0, notFound: 0, failed: 3, mixnetUnavailable: true });
   });
+
+  it("bounds hung lookups with timeoutMs and cancels cleanly via AbortSignal", async () => {
+    const slow = jest.fn(() => new Promise<never>(() => undefined));
+    const timedOut = await refreshZnsContacts([make("a", "a.zcash")], chain, {
+      resolve: slow as any,
+      wait: async () => undefined,
+      random: () => 0,
+      timeoutMs: 15,
+    });
+    expect(timedOut).toEqual({ updates: [], unchanged: 0, notFound: 0, failed: 1 });
+
+    const controller = new AbortController();
+    const aborted = await refreshZnsContacts([make("a", "a.zcash"), make("b", "b.zcash")], chain, {
+      resolve: jest.fn(() => {
+        controller.abort();
+        return new Promise<never>(() => undefined);
+      }) as any,
+      wait: async () => undefined,
+      random: () => 0,
+      signal: controller.signal,
+      timeoutMs: 5000,
+    });
+    expect(aborted).toEqual({ updates: [], unchanged: 0, notFound: 0, failed: 0 });
+  });
 });

@@ -1,6 +1,9 @@
 import { AddressBookEntryClass, ServerChainNameEnum, ZEC_SWAP_CHAIN } from "../appstate";
+import { canonicalZcashAddress } from "../../utils/spoofShield";
 import { resolveZnsAlias, isZnsAlias } from "../../utils/zns";
 import { matchesChain } from "../../utils/znsReverse";
+
+const REFRESH_TIMEOUT_MS = 10_000;
 
 export type ZnsContactUpdate = {
   entry: AddressBookEntryClass;
@@ -18,13 +21,32 @@ export type ZnsContactRefreshResult = {
 
 type RefreshOptions = {
   resolve?: typeof resolveZnsAlias;
-  wait?: (ms: number) => Promise<void>;
+  wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
   random?: () => number;
   /** Stops the loop before the next lookup once it returns true (screen closed or wallet switched). */
   cancelled?: () => boolean;
+  /** Immediately aborts waiting jitter timers and bounded in-flight lookups. */
+  signal?: AbortSignal;
+  /** Max time per contact lookup before counting it as failed (default 10 s). */
+  timeoutMs?: number;
 };
 
-const waitFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const waitFor = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(id);
+      resolve();
+    };
+    const id = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
 function shuffled<T>(items: T[], random: () => number): T[] {
   const result = [...items];
@@ -49,6 +71,9 @@ export async function refreshZnsContacts(
   const wait = options.wait ?? waitFor;
   const random = options.random ?? Math.random;
   const cancelled = options.cancelled ?? (() => false);
+  const { signal } = options;
+  const timeoutMs = options.timeoutMs ?? REFRESH_TIMEOUT_MS;
+  const isStopped = () => Boolean(signal?.aborted) || cancelled();
   const eligible = addressBook.filter(
     (entry) =>
       (entry.swapChain ?? ZEC_SWAP_CHAIN) === ZEC_SWAP_CHAIN &&
@@ -65,16 +90,34 @@ export async function refreshZnsContacts(
 
   for (let i = 0; i < order.length; i++) {
     const entry = order[i];
-    if (cancelled()) break;
+    if (isStopped()) break;
     // Uniform integer jitter, inclusive: 150–450 ms.
-    await wait(150 + Math.floor(random() * 301));
-    if (cancelled()) break;
+    await wait(150 + Math.floor(random() * 301), signal);
+    if (isStopped()) break;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
     try {
-      const result = await resolve(entry.znsAlias!, chain, { fresh: true });
-      if (!result.ok) {
-        if (result.reason === "not-found") {
+      const bound = new Promise<null>((done) => {
+        if (signal?.aborted) {
+          done(null);
+          return;
+        }
+        onAbort = () => {
+          if (timer !== undefined) clearTimeout(timer);
+          done(null);
+        };
+        timer = setTimeout(() => {
+          if (onAbort) signal?.removeEventListener("abort", onAbort);
+          done(null);
+        }, timeoutMs);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
+      const result = await Promise.race([resolve(entry.znsAlias!, chain, { fresh: true }), bound]);
+      if (isStopped() && !result) break;
+      if (!result || !result.ok) {
+        if (result && !result.ok && result.reason === "not-found") {
           notFound++;
-        } else if (result.reason === "mixnet-unavailable") {
+        } else if (result && !result.ok && result.reason === "mixnet-unavailable") {
           mixnetUnavailable = true;
           failed += order.length - i;
           break;
@@ -83,13 +126,16 @@ export async function refreshZnsContacts(
         }
       } else if (result.route === "clearnet" || !matchesChain(result.address, chain)) {
         failed++;
-      } else if (result.address === entry.address) {
+      } else if (canonicalZcashAddress(result.address) === canonicalZcashAddress(entry.address)) {
         unchanged++;
       } else {
         updates.push({ entry, previousAddress: entry.address, address: result.address });
       }
     } catch {
       failed++;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
     }
   }
   return mixnetUnavailable
