@@ -6,6 +6,9 @@ import {
   znsAliasInLabel,
   resolveZnsAlias,
   _clearZnsCacheForTests,
+  _clearZnsProfileCacheForTests,
+  detectSpoofRisk,
+  lookupZcashMeProfile,
 } from "./zns";
 import { ServerChainNameEnum } from "../components/appstate";
 
@@ -109,9 +112,53 @@ describe("zns utility", () => {
     });
   });
 
+
+  describe("spoof risk and Zcash.me profile", () => {
+    beforeEach(() => {
+      _clearZnsProfileCacheForTests();
+      ipcRenderer.invoke.mockReset();
+    });
+
+    it("flags Cyrillic homoglyphs and invisible characters", () => {
+      expect(detectSpoofRisk("аlmatymeetup.zcash")).toBe(true);
+      expect(detectSpoofRisk("alice\u200B.zcash")).toBe(true);
+      expect(detectSpoofRisk("alice.zcash")).toBe(false);
+    });
+
+    it("rejects spoofed aliases before sending an IPC request", async () => {
+      const result = await lookupZcashMeProfile("аlmatymeetup.zcash", ServerChainNameEnum.mainChainName);
+      expect(result).toEqual({ ok: false, reason: "invalid-name", route: "nym" });
+      expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+    });
+
+    it("looks up a profile by bare name through zns:profile IPC", async () => {
+      const profile = {
+        username: "alice",
+        displayName: "Alice",
+        address: "u1alice",
+        addressVerified: true,
+        znsActive: true,
+        isSuffixedClone: false,
+        lastVerifiedAt: null,
+        bio: null,
+        location: null,
+        avatarDataUri: null,
+        links: [],
+      };
+      const answer = { ok: true, profile, addressMismatch: false, verdict: "verified-match", route: "nym", rttMs: 8 };
+      ipcRenderer.invoke.mockResolvedValue(answer);
+      expect(await lookupZcashMeProfile("Alice.zcash", ServerChainNameEnum.mainChainName, { znsAddress: "u1alice" }))
+        .toEqual(answer);
+      expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:profile", "alice", ServerChainNameEnum.mainChainName, {
+        znsAddress: "u1alice",
+      });
+    });
+  });
+
   describe("resolveZnsAlias", () => {
     beforeEach(() => {
       _clearZnsCacheForTests();
+      _clearZnsProfileCacheForTests();
       ipcRenderer.invoke.mockReset();
     });
 
