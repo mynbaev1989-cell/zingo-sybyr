@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * Zingo Sybyr — Release Verification Bundle Packager (`scripts/pack-verification.js`).
+ *
+ * Запускает `scripts/sybyr-verify.js`, сохраняет полный лог проверки, собирает
+ * `FINDINGS.md`, `docs/THREAT_MODEL.md`, `docs/MEASUREMENTS.md`, `docs/SYBYR_CONTRACTS.md`,
+ * `vectors/sybyr-vectors.json`, `vectors/SHA256SUMS` и метаданные коммита,
+ * затем упаковывает всё в `dist-verify/sybyr-verification-build-weekend-2026.zip`
+ * и выводит его SHA-256 для прикрепления к GitHub Release `build-weekend-2026`.
+ */
+
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const { spawnSync } = require("child_process");
+
+const ROOT = path.resolve(__dirname, "..");
+const OUT_DIR = path.join(ROOT, "dist-verify");
+const STAGE_DIR = path.join(OUT_DIR, "bundle");
+const ZIP_PATH = path.join(OUT_DIR, "sybyr-verification-build-weekend-2026.zip");
+
+function runCapture(cmd, args) {
+  const res = spawnSync(cmd, args, {
+    cwd: ROOT,
+    shell: false,
+    encoding: "utf8",
+    env: { ...process.env, CI: "true" },
+  });
+  return res;
+}
+
+fs.rmSync(OUT_DIR, { recursive: true, force: true });
+fs.mkdirSync(STAGE_DIR, { recursive: true });
+
+console.log("[pack-verification] Running scripts/sybyr-verify.js...");
+const verifyRes = runCapture(process.execPath, [path.join(ROOT, "scripts", "sybyr-verify.js")]);
+const verifyLog = (verifyRes.stdout || "") + "\n" + (verifyRes.stderr || "");
+fs.writeFileSync(path.join(STAGE_DIR, "sybyr-verify.log"), verifyLog, "utf8");
+if (verifyRes.status !== 0) {
+  console.error("[pack-verification] sybyr-verify.js failed! See dist-verify/bundle/sybyr-verify.log");
+  process.exit(verifyRes.status || 1);
+}
+
+const headRes = runCapture("git", ["rev-parse", "HEAD"]);
+const branchRes = runCapture("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
+const commitMeta = [
+  `commit: ${(headRes.stdout || "").trim()}`,
+  `branch: ${(branchRes.stdout || "").trim()}`,
+  `generated_utc: ${new Date().toISOString()}`,
+  `node_version: ${process.version}`,
+  `platform: ${process.platform}-${process.arch}`,
+].join("\n") + "\n";
+fs.writeFileSync(path.join(STAGE_DIR, "COMMIT.txt"), commitMeta, "utf8");
+
+const filesToInclude = [
+  "FINDINGS.md",
+  "docs/THREAT_MODEL.md",
+  "docs/MEASUREMENTS.md",
+  "docs/SYBYR_CONTRACTS.md",
+  "vectors/sybyr-vectors.json",
+  "vectors/SHA256SUMS",
+];
+
+for (const rel of filesToInclude) {
+  const src = path.join(ROOT, rel);
+  if (!fs.existsSync(src)) {
+    console.warn(`[pack-verification] Warning: optional file missing, skipping: ${rel}`);
+    continue;
+  }
+  const dest = path.join(STAGE_DIR, rel);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(src, dest);
+}
+
+console.log("[pack-verification] Creating zip archive...");
+let zipRes;
+if (process.platform === "win32") {
+  zipRes = spawnSync(
+    "powershell",
+    [
+      "-NoProfile",
+      "-Command",
+      `$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${STAGE_DIR}', '${ZIP_PATH}')`,
+    ],
+    { cwd: ROOT, stdio: "inherit", shell: false },
+  );
+} else {
+  zipRes = spawnSync("zip", ["-r", ZIP_PATH, "."], { cwd: STAGE_DIR, stdio: "inherit", shell: false });
+}
+
+if (zipRes.status !== 0 || !fs.existsSync(ZIP_PATH)) {
+  console.error("[pack-verification] Failed to create zip archive.");
+  process.exit(1);
+}
+
+const zipHash = crypto.createHash("sha256").update(fs.readFileSync(ZIP_PATH)).digest("hex");
+fs.writeFileSync(`${ZIP_PATH}.sha256`, `${zipHash}  ${path.basename(ZIP_PATH)}\n`, "utf8");
+console.log(`[pack-verification] Created ${ZIP_PATH}`);
+console.log(`[pack-verification] SHA-256: ${zipHash}`);

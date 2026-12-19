@@ -29,7 +29,7 @@ function runStep(label, cmd, args, extraEnv = {}) {
 }
 
 function checkVectors() {
-  console.log("\n==> [sybyr:verify] Deterministic vectors & SHA256SUMS");
+  console.log("\n==> [sybyr:verify] Deterministic vectors, SHA256SUMS & math conformance");
   const vecPath = path.join(ROOT, "vectors", "sybyr-vectors.json");
   const sumPath = path.join(ROOT, "vectors", "SHA256SUMS");
   const buf = fs.readFileSync(vecPath);
@@ -42,7 +42,36 @@ function checkVectors() {
   if (actual !== expected) {
     throw new Error(`SHA256SUMS mismatch: ${actual} !== ${expected}`);
   }
-  console.log(`PASS: vectors/sybyr-vectors.json verified (${actual.slice(0, 16)}...)`);
+
+  // Проверяем математическую согласованность ценовой таблицы zns-mint (+2% буфер)
+  const table = parsed.zns_claim_pricing.annual_usd_by_length;
+  const mult = parsed.zns_claim_pricing.forever_multiplier;
+  const bps = parsed.zns_claim_pricing.volatility_buffer_bps;
+  for (const c of parsed.zns_claim_pricing.cases) {
+    if (!c.expected_valid) continue;
+    const annual = table[Math.min(c.name.length, table.length) - 1];
+    const usd = c.term === "forever" ? annual * mult : annual * parseInt(c.term, 10);
+    if (usd !== c.expected_usd) {
+      throw new Error(`Vector ${c.id}: USD ${usd} !== ${c.expected_usd}`);
+    }
+    const zats = Math.ceil((usd / c.zec_usd) * 1e8 * (1 + bps / 10000));
+    if (Math.abs(zats - c.expected_min_zats_with_buffer) > 2) {
+      throw new Error(`Vector ${c.id}: zats ${zats} !== ${c.expected_min_zats_with_buffer}`);
+    }
+  }
+
+  // Проверяем консистентность фильтра внешних sent UA
+  const ownSet = new Set(parsed.reverse_lookup_filter.own_addresses);
+  const eligible = [...new Set(
+    parsed.reverse_lookup_filter.transfers
+      .filter((t) => t.kind === "sent" && /^(u1|utest1)/.test(t.address) && !ownSet.has(t.address))
+      .map((t) => t.address),
+  )];
+  if (JSON.stringify(eligible) !== JSON.stringify(parsed.reverse_lookup_filter.expected_eligible_uas)) {
+    throw new Error("Reverse lookup vector mismatch");
+  }
+
+  console.log(`PASS: vectors/sybyr-vectors.json verified & mathematically consistent (${actual.slice(0, 16)}...)`);
 }
 
 function checkPreloadSecurityBoundary() {

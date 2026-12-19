@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-label="Zingo Sybyr Privacy-First ZNS Identity Architecture">
+  <defs>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#F4B728" />
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3FB950" />
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="960" height="440" rx="14" fill="#0D1117" stroke="#30363D" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="28" y="38" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="600">Zingo Sybyr · Privacy-First ZNS Identity Architecture</text>
+  <text x="28" y="58" fill="#8B949E" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">In-process Nym 4.0 mixnet transport, strict trust boundaries, and zero clearnet metadata leaks</text>
+  <rect x="708" y="20" width="224" height="28" rx="6" fill="#132A1C" stroke="#2EA043" stroke-width="1" />
+  <circle cx="724" cy="34" r="4" fill="#3FB950" />
+  <text x="736" y="38" fill="#7EE787" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600">Nym 4.0 · Fail-Closed Default</text>
+
+  <!-- Divider -->
+  <line x1="28" y1="74" x2="932" y2="74" stroke="#21262D" stroke-width="1" />
+
+  <!-- Column 1: Renderer -->
+  <rect x="28" y="92" width="272" height="226" rx="10" fill="#161B22" stroke="#30363D" stroke-width="1.2" />
+  <text x="44" y="116" fill="#F4B728" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600">LAYER 3 · RENDERER (SES + CSP)</text>
+  <text x="44" y="135" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">React Wallet UI (src/)</text>
+
+  <rect x="44" y="148" width="240" height="30" rx="6" fill="#0D1117" stroke="#21262D" />
+  <text x="54" y="167" fill="#C9D1D9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Send · ZnsProfileCard · Spoof Shield (A3)</text>
+
+  <rect x="44" y="185" width="240" height="30" rx="6" fill="#0D1117" stroke="#21262D" />
+  <text x="54" y="204" fill="#C9D1D9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">History &amp; Messages · External Sent UAs</text>
+
+  <rect x="44" y="222" width="240" height="30" rx="6" fill="#0D1117" stroke="#21262D" />
+  <text x="54" y="241" fill="#C9D1D9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Claim .zcash · Wallet Rename · Doctor</text>
+
+  <rect x="44" y="264" width="240" height="38" rx="6" fill="#2A1215" stroke="#F85149" stroke-width="1" />
+  <text x="54" y="280" fill="#FFA198" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">0 direct fetch() · 0 remote &lt;img&gt;</text>
+  <text x="54" y="294" fill="#FF7B72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">0 passive-screen network calls</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="300" y1="205" x2="338" y2="205" stroke="#F4B728" stroke-width="2" marker-end="url(#arrow-gold)" />
+  <text x="304" y="195" fill="#F4B728" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">7 IPC</text>
+
+  <!-- Column 2: Electron Main -->
+  <rect x="344" y="92" width="272" height="226" rx="10" fill="#161B22" stroke="#30363D" stroke-width="1.2" />
+  <text x="360" y="116" fill="#F4B728" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600">LAYER 2 · ELECTRON MAIN PROCESS</text>
+  <text x="360" y="135" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">public/znsIdentity.js</text>
+
+  <rect x="360" y="148" width="240" height="30" rx="6" fill="#0D1117" stroke="#21262D" />
+  <text x="370" y="167" fill="#C9D1D9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Mainnet Failover &amp; Custom Resolver</text>
+
+  <rect x="360" y="185" width="240" height="30" rx="6" fill="#0D1117" stroke="#21262D" />
+  <text x="370" y="204" fill="#C9D1D9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Shuffle + 150–450 ms Jitter (A5)</text>
+
+  <rect x="360" y="222" width="240" height="30" rx="6" fill="#0D1117" stroke="#21262D" />
+  <text x="370" y="241" fill="#C9D1D9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">PNG/JPEG/WebP Magic Check (No SVG)</text>
+
+  <rect x="360" y="264" width="240" height="38" rx="6" fill="#1D1A0E" stroke="#D29922" stroke-width="1" />
+  <text x="370" y="280" fill="#E3B341" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">RAM-only TTL caches · Narrow preload</text>
+  <text x="370" y="294" fill="#C9D1D9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Raw Nym methods hidden from renderer</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="616" y1="205" x2="654" y2="205" stroke="#3FB950" stroke-width="2" marker-end="url(#arrow-green)" />
+  <text x="618" y="195" fill="#3FB950" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">Neon</text>
+
+  <!-- Column 3: Rust Native + Forked zingolib -->
+  <rect x="660" y="92" width="272" height="226" rx="10" fill="#161B22" stroke="#2EA043" stroke-width="1.2" />
+  <text x="676" y="116" fill="#3FB950" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600">LAYER 1 · RUST + FORKED ZINGOLIB</text>
+  <text x="676" y="135" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">native/src/lib.rs · zl-netutils</text>
+
+  <rect x="676" y="148" width="240" height="30" rx="6" fill="#0D1117" stroke="#21262D" />
+  <text x="686" y="167" fill="#C9D1D9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Lock-Free NetworkAccess Clone (F-03)</text>
+
+  <rect x="676" y="185" width="240" height="30" rx="6" fill="#0D1117" stroke="#21262D" />
+  <text x="686" y="204" fill="#C9D1D9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Strict HTTPS:443 Allowlist (A1 SSRF)</text>
+
+  <rect x="676" y="222" width="240" height="30" rx="6" fill="#0D1117" stroke="#21262D" />
+  <text x="686" y="241" fill="#C9D1D9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">No Redirects · Fail-Closed (A2)</text>
+
+  <rect x="676" y="264" width="240" height="38" rx="6" fill="#132A1C" stroke="#2EA043" stroke-width="1" />
+  <text x="686" y="280" fill="#7EE787" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">NetworkAccess::post_with_timeout</text>
+  <text x="686" y="294" fill="#C9D1D9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Fresh Nym 4.0 exit node per call</text>
+
+  <!-- Vertical arrow down from Layer 1 to External Endpoints -->
+  <line x1="796" y1="318" x2="796" y2="352" stroke="#3FB950" stroke-width="2" marker-end="url(#arrow-green)" />
+  <text x="806" y="340" fill="#7EE787" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">Nym 4.0 Sphinx packets</text>
+
+  <!-- Bottom External Endpoints Bar -->
+  <rect x="28" y="358" width="904" height="62" rx="10" fill="#161B22" stroke="#30363D" stroke-width="1.2" />
+  <text x="44" y="378" fill="#8B949E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">ALLOWLISTED EXTERNAL ENDPOINTS (REACHED EXCLUSIVELY OVER NYM 4.0 BY DEFAULT)</text>
+
+  <rect x="44" y="387" width="290" height="24" rx="5" fill="#0D1117" stroke="#21262D" />
+  <text x="54" y="403" fill="#7EE787" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">main.zcashnames.com &lt;-&gt; light.zcash.me</text>
+
+  <rect x="348" y="387" width="276" height="24" rx="5" fill="#0D1117" stroke="#21262D" />
+  <text x="358" y="403" fill="#F4B728" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">light.zcash.me/zns-testnet (zns-mint)</text>
+
+  <rect x="638" y="387" width="278" height="24" rx="5" fill="#0D1117" stroke="#21262D" />
+  <text x="648" y="403" fill="#C9D1D9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">zcash.me/api/lookup + *.supabase.co</text>
+</svg>
