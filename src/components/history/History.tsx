@@ -22,6 +22,7 @@ import type { SwapAssetType } from "../../swap/types/SwapAssetType";
 import { otherAsset } from "../swap/swapAssets";
 import routes from "../../constants/routes.json";
 import { useI18n } from "../../i18n/i18n";
+import { useDiscreet } from "../common/useDiscreet";
 import Screen from "../ui/Screen";
 import { Card } from "../ui/Card";
 import Segmented from "../ui/Segmented";
@@ -71,6 +72,7 @@ function toItems(vts: ValueTransferClass[]): TransferItem[] {
 
 const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
   const { t, language } = useI18n();
+  const { hide } = useDiscreet();
   const navigate = useNavigate();
   const { valueTransfers, info, addressBook, fetchError, removeSwapRecord } = useContext(ContextApp);
 
@@ -237,7 +239,7 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
               overflowWrap: "anywhere",
             }}
           >
-            {text}
+            {hide(text)}
           </td>
         </tr>,
       );

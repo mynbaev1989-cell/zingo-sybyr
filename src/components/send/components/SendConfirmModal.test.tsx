@@ -810,6 +810,34 @@ describe("SendConfirmModal review", () => {
       expect(screen.getByText("alice.zcash")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Confirm & send/ })).toBeDisabled();
     });
+
+    it("shows local prior-payment history and warns on an address-poisoning lookalike with zero network calls", () => {
+      const legit = "u1abcde1111111111111111111111111111111111111111vwxyz";
+      const poisoned = "u1abcde9999999999999999999999999999999999999999vwxyz";
+      const contact = new AddressBookEntryClass("Alice", legit, ServerChainNameEnum.mainChainName, "ZEC");
+      const prev = new ValueTransferClass(
+        ValueTransferKindEnum.sent,
+        1,
+        100,
+        ValueTransferStatusEnum.confirmed,
+        "tx-prev-1",
+        1_734_566_400,
+        1,
+        legit,
+      );
+
+      const { unmount } = render(<SendConfirmModal {...makeProps({ toaddr: { to: legit } })} />, {
+        contextOverrides: { currentWallet: mainnetWallet, addressBook: [contact], valueTransfers: [prev] },
+      });
+      expect(screen.getByText(/Paid 1 time before/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Address poisoning warning/i)).not.toBeInTheDocument();
+      unmount();
+
+      render(<SendConfirmModal {...makeProps({ toaddr: { to: poisoned } })} />, {
+        contextOverrides: { currentWallet: mainnetWallet, addressBook: [contact], valueTransfers: [prev] },
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent(/Address poisoning warning: starts and ends like Alice/i);
+    });
   });
 
   it("Tests that the fee, the privacy, the route and the total are stated once", () => {

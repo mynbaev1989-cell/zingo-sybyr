@@ -431,10 +431,28 @@ describe("Private history lookup", () => {
     expect(screen.getAllByText(label)).toHaveLength(2);
 
     view.unmount();
+    render(<RecentTransfers navigateToHistory={jest.fn()} />, { contextOverrides: { ...options, discreet: true } });
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+    expect(screen.getAllByText("••••").length).toBeGreaterThan(0);
+
     clearZnsReverseCache();
     render(<RecentTransfers navigateToHistory={jest.fn()} />, { contextOverrides: options });
     expect(screen.queryByText(label)).not.toBeInTheDocument();
     expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+  });
+
+  it("masks resolved ZNS names in History while Discreet Mode is active", async () => {
+    (native.check_my_address as jest.Mock).mockImplementation(async (address) =>
+      JSON.stringify({ is_wallet_address: address === "u1derived" }),
+    );
+    (ipcRenderer.invoke as jest.Mock).mockResolvedValue({
+      ok: true,
+      results: { [external]: { names: [{ name: "almatymeetup" }], route: "nym", rttMs: 900 } },
+    });
+    render(<History />, { contextOverrides: { ...options, discreet: true } });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve names via Nym" }));
+    await screen.findAllByText("••••");
+    expect(screen.queryByText(/almatymeetup\.zcash/)).not.toBeInTheDocument();
   });
 
   it("fails closed on ownership errors", async () => {

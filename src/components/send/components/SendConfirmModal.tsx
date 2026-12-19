@@ -13,6 +13,12 @@ import {
 import Utils from "../../../utils/utils";
 import { useCopy } from "../../common/useCopy";
 import { extractZnsName, isSameZnsAlias, lookupZcashMeProfile, type ZnsProfileResult } from "../../../utils/zns";
+import {
+  detectAddressPoisoning,
+  summarizePriorPayments,
+  type AddressPoisoningMatch,
+  type PriorPaymentSummary,
+} from "../../../utils/spoofShield";
 import routes from "../../../constants/routes.json";
 import getSendManyJSON, { canCarryReplyToMemo } from "./getSendManyJSON";
 import SendManyJsonType from "./SendManyJSONType";
@@ -635,6 +641,8 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
               currency={currency}
               fiat={fiatOf(toaddr.amount)}
               znsCheck={znsChecks[toaddr.id]}
+              priorPayments={summarizePriorPayments(toaddr.to, valueTransfers)}
+              poisoningMatch={detectAddressPoisoning(toaddr.to, addressBook, valueTransfers, currentChainName)}
             />
           ))}
         </div>
@@ -887,6 +895,10 @@ type RecipientSummaryProps = {
   fiat: string;
   /** What looking the recipient's ZNS name up again found, if it was one. */
   znsCheck?: ZnsCheckType;
+  /** Local count and timestamp of prior outgoing payments to this address (zero network calls). */
+  priorPayments?: PriorPaymentSummary;
+  /** Local address-poisoning lookalike match against contacts or history (zero network calls). */
+  poisoningMatch?: AddressPoisoningMatch | null;
 };
 
 const RecipientSummary: React.FC<RecipientSummaryProps> = ({
@@ -897,14 +909,22 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
   currency,
   fiat,
   znsCheck,
+  priorPayments,
+  poisoningMatch,
 }) => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   // One press reveals the whole address and copies it, the gesture the
   // transfer detail and the address book already use.
   const [expandAddress, setExpandAddress] = useState<boolean>(false);
   const { copy } = useCopy();
   const requestLine: string = [toaddr.label, toaddr.message].filter(Boolean).join(" / ");
   const memoText: string = `${toaddr.memo ?? ""}${toaddr.memoReplyTo ?? ""}`;
+  const priorDate: string =
+    priorPayments && priorPayments.lastTime > 0
+      ? new Intl.DateTimeFormat(language, { month: "short", day: "numeric" }).format(
+          new Date(priorPayments.lastTime * 1000),
+        )
+      : "";
 
   return (
     <div>
@@ -925,6 +945,12 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
           >
             {expandAddress ? toaddr.to : Utils.trimToSmall(toaddr.to, 10)}
           </button>
+          {priorPayments && priorPayments.count > 0 && (
+            <div className={styles.recipientLine}>
+              Paid {priorPayments.count} {priorPayments.count === 1 ? "time" : "times"} before
+              {priorDate ? ` · last ${priorDate}` : ""}
+            </div>
+          )}
           {!!memoText && (
             <div className={styles.memo} title={memoText}>
               <Icon icon={MailIcon} size="sm" />
@@ -940,6 +966,16 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
           {privacyLevel !== undefined && <PrivacyBadge level={privacyLevel} />}
         </div>
       </div>
+
+      {poisoningMatch && (
+        <div className={styles.znsCloneWarning} role="alert">
+          Address poisoning warning: starts and ends like{" "}
+          {poisoningMatch.label
+            ? `${poisoningMatch.label} (${Utils.trimToSmall(poisoningMatch.address, 9)})`
+            : Utils.trimToSmall(poisoningMatch.address, 9)}
+          , but differs in the middle.
+        </div>
+      )}
 
       {znsCheck?.kind === "changed" && (
         <div className={styles.znsDiff}>

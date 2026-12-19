@@ -1,0 +1,80 @@
+import {
+  AddressBookEntryClass,
+  ServerChainNameEnum,
+  ValueTransferClass,
+  ValueTransferKindEnum,
+  ValueTransferStatusEnum,
+} from "../components/appstate";
+import { detectAddressPoisoning, summarizePriorPayments } from "./spoofShield";
+
+const MAIN = ServerChainNameEnum.mainChainName;
+const TEST = ServerChainNameEnum.testChainName;
+
+const sent = (address: string, txid: string, time: number, status = ValueTransferStatusEnum.confirmed) =>
+  new ValueTransferClass(ValueTransferKindEnum.sent, 1, 100, status, txid, time, 0.5, address);
+
+describe("Sybyr Spoof Shield Layer 3 (local prior-payment memory & address poisoning)", () => {
+  const aliceUa = "u1abcde1111111111111111111111111111111111111111vwxyz";
+  const poisonedAliceUa = "u1abcde9999999999999999999999999999999999999999vwxyz";
+  const differentAliceUa = "u1zzzzz9999999999999999999999999999999999999999qqqqq";
+  const testUaA = "utest1abcde111111111111111111111111111111111111vwxyz";
+  const testUaPoison = "utest1abcde888888888888888888888888888888888888vwxyz";
+  const testUaNormal = "utest1fffff222222222222222222222222222222222222ggggg";
+
+  it("counts distinct non-failed outgoing payments and returns the latest timestamp", () => {
+    const transfers = [
+      sent(aliceUa, "tx-1", 1_700_000_000),
+      sent(aliceUa, "tx-1", 1_700_000_000),
+      sent(aliceUa, "tx-2", 1_700_100_000, ValueTransferStatusEnum.mempool),
+      sent(aliceUa, "tx-failed", 1_700_200_000, ValueTransferStatusEnum.failed),
+      new ValueTransferClass(
+        ValueTransferKindEnum.received,
+        1,
+        100,
+        ValueTransferStatusEnum.confirmed,
+        "tx-in",
+        1_700_300_000,
+        1,
+        aliceUa,
+      ),
+    ];
+    expect(summarizePriorPayments(aliceUa, transfers)).toEqual({ count: 2, lastTime: 1_700_100_000 });
+    expect(summarizePriorPayments(differentAliceUa, transfers)).toEqual({ count: 0, lastTime: 0 });
+  });
+
+  it("flags a mainnet lookalike matching a saved contact's first 5 and last 5 payload chars", () => {
+    const contact = new AddressBookEntryClass("Alice", aliceUa, MAIN, "ZEC", "alice.zcash");
+    expect(detectAddressPoisoning(poisonedAliceUa, [contact], [], MAIN)).toEqual({
+      address: aliceUa,
+      label: "Alice",
+      source: "contact",
+    });
+    expect(detectAddressPoisoning(aliceUa, [contact], [], MAIN)).toBeNull();
+    expect(detectAddressPoisoning(differentAliceUa, [contact], [], MAIN)).toBeNull();
+  });
+
+  it("flags a lookalike matching a previously paid history address when not in contacts", () => {
+    const transfers = [sent(aliceUa, "tx-1", 1_700_000_000)];
+    expect(detectAddressPoisoning(poisonedAliceUa, [], transfers, MAIN)).toEqual({
+      address: aliceUa,
+      source: "history",
+    });
+  });
+
+  it("strips the utest1 HRP so random testnet UAs never false-positive, while catching real testnet lookalikes", () => {
+    const contact = new AddressBookEntryClass("Almaty", testUaA, TEST, "ZEC");
+    expect(detectAddressPoisoning(testUaNormal, [contact], [], TEST)).toBeNull();
+    expect(detectAddressPoisoning(testUaPoison, [contact], [], TEST)).toEqual({
+      address: testUaA,
+      label: "Almaty",
+      source: "contact",
+    });
+  });
+
+  it("ignores failed sends, wrong-chain contacts, and short mock addresses", () => {
+    const wrongChain = new AddressBookEntryClass("Alice", aliceUa, TEST, "ZEC");
+    const failedHistory = [sent(aliceUa, "tx-fail", 1_700_000_000, ValueTransferStatusEnum.failed)];
+    expect(detectAddressPoisoning(poisonedAliceUa, [wrongChain], failedHistory, MAIN)).toBeNull();
+    expect(detectAddressPoisoning("u1short", [new AddressBookEntryClass("S", "u1shor2", MAIN, "ZEC")], [], MAIN)).toBeNull();
+  });
+});

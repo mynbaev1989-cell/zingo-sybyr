@@ -8,6 +8,7 @@ import { useCachedZnsReverse } from "../../../utils/znsReverse";
 import { useValueTransfersWithSwaps } from "../../../context/ContextSwapService";
 import { ValueTransferClass, ValueTransferKindEnum } from "../../appstate";
 import { useI18n } from "../../../i18n/i18n";
+import { useDiscreet } from "../../common/useDiscreet";
 import { Card } from "../../ui/Card";
 import Button from "../../ui/Button";
 import Segmented from "../../ui/Segmented";
@@ -47,6 +48,7 @@ type RecentTransfersProps = {
 /** The latest transfers, swaps included, with a filter and a way into History. */
 const RecentTransfers = ({ navigateToHistory, resumeSwapDeposit }: RecentTransfersProps) => {
   const { t } = useI18n();
+  const { hide } = useDiscreet();
   const { valueTransfers, addressBook, removeSwapRecord } = useContext(ContextApp);
   const [filter, setFilter] = useState<Filter>("all");
 
@@ -178,7 +180,7 @@ const RecentTransfers = ({ navigateToHistory, resumeSwapDeposit }: RecentTransfe
                             overflowWrap: "anywhere",
                           }}
                         >
-                          {resolved}
+                          {hide(resolved)}
                         </td>
                       </tr>
                     )}

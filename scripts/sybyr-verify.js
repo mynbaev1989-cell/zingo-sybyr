@@ -201,7 +201,9 @@ function checkNoRendererExternalFetch() {
   const candidateFiles = [
     "src/utils/zns.ts",
     "src/utils/znsReverse.ts",
+    "src/utils/spoofShield.ts",
     "src/components/dashboard/components/QuickPanels.tsx",
+    "src/components/dashboard/components/RecentTransfers.tsx",
     "src/components/send/components/NameResult.tsx",
     "src/components/send/components/ZnsProfileCard.tsx",
     "src/components/send/components/SendConfirmModal.tsx",
@@ -297,7 +299,7 @@ function checkLavaMoatPolicyHash() {
       process.execPath,
       [
         "scripts/test.js",
-        "tokens|sybyrVectors|zns|NameResult|ZnsProfile|SendConfirm|Addressbook|recheckZns|refreshZns|getSendManyJSON|DashboardExtras|znsReverse|History|TransferDrawer|Messages|Receive|VerifyAddress|MixnetDoctor|ClaimZns",
+        "tokens|sybyrVectors|spoofShield|zns|NameResult|ZnsProfile|SendConfirm|Addressbook|recheckZns|refreshZns|getSendManyJSON|DashboardExtras|znsReverse|History|TransferDrawer|Messages|Receive|VerifyAddress|MixnetDoctor|ClaimZns",
         "--watchAll=false",
         "--testTimeout=15000",
         "--maxWorkers=2",
