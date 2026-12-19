@@ -209,3 +209,23 @@
   font-size: var(--text-2xs);
   word-break: break-all;
 }
+
+.refreshDiff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-height: 45vh;
+  overflow: auto;
+}
+
+.refreshDiffRow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
