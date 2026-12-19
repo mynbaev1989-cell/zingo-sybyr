@@ -9,7 +9,14 @@ import { DetailList, DetailRow } from "../../ui/DetailList";
 import ServerModal from "../../serverHealthLine/ServerModal";
 import { DOT_TOOLTIP } from "../../serverHealthLine/ServerHealthLine";
 import { deriveServerHealth } from "../../../rpc/components/serverHealth";
-import { DoctorTechnicalDetails, STEP_CLASS, STEP_MARK, TONE_CLASS, useMixnetDoctor } from "./MixnetDoctor";
+import {
+  DoctorTechnicalDetails,
+  ResolverSettings,
+  STEP_CLASS,
+  STEP_MARK,
+  TONE_CLASS,
+  useMixnetDoctor,
+} from "./MixnetDoctor";
 import styles from "./Mixnet.module.css";
 
 type MixnetModalProps = {
@@ -165,8 +172,7 @@ const MixnetScreen = ({ closeModal }: { closeModal: () => void }) => {
         )}
 
         <p className={styles.fine}>
-          Diagnostics contact your server directly from your real IP, as syncing does. They don't send test traffic
-          through the mixnet.
+          Diagnostics contact your sync server directly from your real IP. The ZNS status check runs separately via Nym.
         </p>
         <div className={styles.doctorActions}>
           {verdict?.action === "server" && currentWallet && (
@@ -193,6 +199,9 @@ const MixnetScreen = ({ closeModal }: { closeModal: () => void }) => {
             Technical details
           </Button>
         </div>
+        {currentWallet && ["main", "test"].includes(currentWallet.chain_name) && (
+          <ResolverSettings chain={currentWallet.chain_name} doctor={doctor} />
+        )}
       </div>
 
       {serverOpen && currentWallet && (
@@ -212,7 +221,9 @@ const MixnetScreen = ({ closeModal }: { closeModal: () => void }) => {
   );
 };
 
-const MixnetModal = ({ modalIsOpen, closeModal }: MixnetModalProps) =>
-  modalIsOpen ? <MixnetScreen closeModal={closeModal} /> : null;
+const MixnetModal = ({ modalIsOpen, closeModal }: MixnetModalProps) => {
+  const { currentWallet } = useContext(ContextApp);
+  return modalIsOpen ? <MixnetScreen key={currentWallet?.chain_name} closeModal={closeModal} /> : null;
+};
 
 export default MixnetModal;

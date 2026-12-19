@@ -3,7 +3,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { render } from "../../../test-utils";
 import MixnetModal from "./MixnetModal";
 import RPC from "../../../rpc/rpc";
-import { clipboard, native } from "../../../electronBridge";
+import { clipboard, ipcRenderer, native } from "../../../electronBridge";
 import { DoctorState } from "../../../rpc/components/mixnetDoctor";
 import { deriveMixnetView } from "../../../rpc/components/mixnetPresenter";
 import { RPCMixnetStatusType } from "../../../rpc/components/RPCMixnetStatusType";
@@ -43,6 +43,7 @@ const show = (status: RPCMixnetStatusType = { mode: "ready" }) =>
   });
 
 beforeEach(() => {
+  (ipcRenderer.invoke as jest.Mock).mockReset();
   getState.mockReset().mockResolvedValue(state);
   lightdInfo.mockReset().mockResolvedValue(JSON.stringify({ chain_name: "main", block_height: 3_700_000 }));
   (clipboard.writeText as jest.Mock).mockReset();
@@ -133,4 +134,56 @@ test("Tests that the screen reads main every two seconds while it is open and st
   } finally {
     jest.useRealTimers();
   }
+});
+
+test("ZNS POST is opt-in and displays real latency, height and registry key", async () => {
+  const invoke = (ipcRenderer.invoke as jest.Mock).mockResolvedValueOnce({
+    ok: true,
+    endpoint: "https://main.zcashnames.com",
+    rttMs: 734,
+    syncedHeight: 3689818,
+    viewingKey: "registry-key",
+  });
+  show();
+  await screen.findByText("Connected");
+  expect(invoke).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Run diagnostics" }));
+  expect(await screen.findByText(/ZNS POST via Nym · 734 ms · Synced height 3689818/)).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("zns:doctorProbe", "main");
+  expect(screen.getByText("registry-key")).toBeInTheDocument();
+});
+
+test("a failed ZNS probe never claims a successful route", async () => {
+  (ipcRenderer.invoke as jest.Mock).mockRejectedValueOnce(new Error("offline"));
+  show();
+  await screen.findByText("Connected");
+  fireEvent.click(screen.getByRole("button", { name: "Run diagnostics" }));
+  expect(await screen.findByText(/ZNS probe failed/)).toBeInTheDocument();
+  expect(screen.queryByText(/ZNS POST via Nym/)).toBeNull();
+});
+
+test("reads settings on demand, handles a rejection, saves and restores the default", async () => {
+  const url = "https://resolver.example.org/private";
+  const invoke = (ipcRenderer.invoke as jest.Mock)
+    .mockResolvedValueOnce({ chain: "main", customUrl: null, viewingKey: "old-key" })
+    .mockResolvedValueOnce({ ok: false, reason: "invalid-url" })
+    .mockResolvedValueOnce({ ok: true, customUrl: url })
+    .mockResolvedValueOnce({ ok: true, customUrl: null });
+  show();
+  await screen.findByText("Connected");
+  fireEvent.click(screen.getByRole("button", { name: "Custom ZNS resolver" }));
+  const input = await screen.findByLabelText("Custom ZNS resolver URL");
+  expect(invoke).toHaveBeenCalledWith("zns:getResolverConfig", "main");
+  expect(screen.getByText("old-key")).toBeInTheDocument();
+  fireEvent.change(input, { target: { value: "http://localhost" } });
+  fireEvent.click(screen.getByText("Save resolver"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
+  fireEvent.change(input, { target: { value: url } });
+  fireEvent.click(screen.getByText("Save resolver"));
+  await screen.findByText(/Active: https:/);
+  expect(invoke).toHaveBeenLastCalledWith("zns:setResolverUrl", url, "main");
+  expect(screen.queryByText("old-key")).toBeNull();
+  fireEvent.click(screen.getByText("Restore default"));
+  await screen.findByText(/Active: Default/);
+  expect(invoke).toHaveBeenLastCalledWith("zns:setResolverUrl", null, "main");
 });
