@@ -7,6 +7,7 @@ import TextField from "../../ui/TextField";
 import { ipcRenderer, native } from "../../../electronBridge";
 import { ContextApp } from "../../../context/ContextAppState";
 import { clearZnsRendererCache } from "../../../utils/zns";
+import { clearZnsReverseCache } from "../../../utils/znsReverse";
 import { useCopy } from "../../common/useCopy";
 import {
   DoctorDirect,
@@ -281,6 +282,7 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
       if (!mounted.current) return;
       if (!saved?.ok) throw new Error();
       clearZnsRendererCache();
+      clearZnsReverseCache();
       doctor.clearProbe();
       setUrl(saved.customUrl ?? "");
       setConfig({ chain, customUrl: saved.customUrl, viewingKey: null });

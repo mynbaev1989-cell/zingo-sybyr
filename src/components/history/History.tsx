@@ -105,10 +105,14 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
   const searchTexts = useMemo(() => {
     return mergedValueTransfers.map((vt: ValueTransferClass) => {
       const record = vt.swapRecordId ? swapsById.get(vt.swapRecordId) : undefined;
+      const znsLabel =
+        vt.type === ValueTransferKindEnum.sent && vt.address ? reverse.labels.get(vt.address) : undefined;
+      const znsNamesOnly = znsLabel ? znsLabel.split(" · ")[0] : undefined;
       const own = valueTransferSearchText(vt, vt.address ? contactOf.get(vt.address) : undefined);
-      return record ? `${own} ${swapRecordSearchText(record)}` : own;
+      const withZns = znsNamesOnly ? `${own} ${znsNamesOnly}` : own;
+      return record ? `${withZns} ${swapRecordSearchText(record)}` : withZns;
     });
-  }, [mergedValueTransfers, contactOf, swapsById]);
+  }, [mergedValueTransfers, contactOf, swapsById, reverse.labels]);
 
   // Searched and filtered before the page is cut, so both reach the whole
   // history rather than the rows already loaded.

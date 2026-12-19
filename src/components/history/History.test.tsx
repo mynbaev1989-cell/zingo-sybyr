@@ -1,6 +1,8 @@
 import React from "react";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { ipcRenderer, native } from "../../electronBridge";
+import { clearZnsReverseCache } from "../../utils/znsReverse";
+import RecentTransfers from "../dashboard/components/RecentTransfers";
 import { render } from "../../test-utils";
 import {
   AddressBookEntryClass,
@@ -376,6 +378,7 @@ describe("Private history lookup", () => {
     ),
   };
   beforeEach(() => {
+    clearZnsReverseCache();
     (ipcRenderer.invoke as jest.Mock).mockReset();
     (native.check_my_address as jest.Mock).mockReset();
   });
@@ -398,6 +401,40 @@ describe("Private history lookup", () => {
     expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:reverse", [external], "main");
     fireEvent.click(screen.getByText(external));
     expect(screen.getAllByText(label)).toHaveLength(2);
+  });
+
+  it("filters history by reverse-resolved ZNS name and reuses cached names on Dashboard with zero passive lookups", async () => {
+    (native.check_my_address as jest.Mock).mockImplementation(async (address) =>
+      JSON.stringify({ is_wallet_address: address === "u1derived" }),
+    );
+    (ipcRenderer.invoke as jest.Mock).mockResolvedValue({
+      ok: true,
+      results: { [external]: { names: [{ name: "almatymeetup" }], route: "nym", rttMs: 900 } },
+    });
+    const { unmount } = render(<History />, { contextOverrides: options });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve names via Nym" }));
+    const label = "almatymeetup.zcash · via Nym · 0.9s";
+    expect(await screen.findByText(label)).toBeInTheDocument();
+
+    search("almatymeetup");
+    expect(screen.getByText(external)).toBeInTheDocument();
+    expect(screen.queryByText("u1own")).not.toBeInTheDocument();
+    expect(ipcRenderer.invoke).toHaveBeenCalledTimes(1);
+
+    unmount();
+    (ipcRenderer.invoke as jest.Mock).mockClear();
+
+    const view = render(<RecentTransfers navigateToHistory={jest.fn()} />, { contextOverrides: options });
+    expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+    expect(screen.getByText(label)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(external));
+    expect(screen.getAllByText(label)).toHaveLength(2);
+
+    view.unmount();
+    clearZnsReverseCache();
+    render(<RecentTransfers navigateToHistory={jest.fn()} />, { contextOverrides: options });
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+    expect(ipcRenderer.invoke).not.toHaveBeenCalled();
   });
 
   it("fails closed on ownership errors", async () => {

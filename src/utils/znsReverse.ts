@@ -89,6 +89,22 @@ export async function lookupNames(addresses: string[], chain: string): Promise<M
   return labels;
 }
 
+const reverseSessionCache = new Map<string, Map<string, string>>();
+let reverseCacheGen = 0;
+
+/** Drop renderer-side reverse-lookup labels (e.g. after changing custom resolver). */
+export function clearZnsReverseCache(): void {
+  reverseCacheGen += 1;
+  reverseSessionCache.clear();
+}
+
+/** Read-only access to reverse-resolved ZNS labels for the active wallet/chain (fires zero network calls). */
+export function useCachedZnsReverse(): Map<string, string> {
+  const { currentWallet } = useContext(ContextApp);
+  const scope = `${currentWallet?.id}:${currentWallet?.chain_name ?? ""}`;
+  return useMemo(() => new Map(reverseSessionCache.get(scope) ?? []), [scope]);
+}
+
 export function useZnsReverse(transfers: readonly Transfer[]) {
   const { addressesUnified, currentWallet } = useContext(ContextApp);
   const chain = currentWallet?.chain_name ?? "";
@@ -98,13 +114,13 @@ export function useZnsReverse(transfers: readonly Transfer[]) {
     if (!own.some((a) => matchesChain(a, chain))) return [];
     return extractExternalSentUAs(transfers, own).filter((a) => matchesChain(a, chain));
   }, [addressesUnified, transfers, chain]);
-  const [labels, setLabels] = useState(new Map<string, string>());
+  const [labels, setLabels] = useState(() => new Map(reverseSessionCache.get(scope) ?? []));
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const generation = useRef<symbol | null>(null);
 
   useEffect(() => {
-    setLabels(new Map());
+    setLabels(new Map(reverseSessionCache.get(scope) ?? []));
     setStatus("");
     setBusy(false);
     return () => {
@@ -115,10 +131,12 @@ export function useZnsReverse(transfers: readonly Transfer[]) {
   async function resolve() {
     if (busy || !candidates.length) return;
     const request = Symbol();
+    const cacheGen = reverseCacheGen;
     generation.current = request;
     setBusy(true);
     setStatus("");
     setLabels(new Map());
+    reverseSessionCache.delete(scope);
     try {
       const found = new Map<string, string>();
       // Shuffle candidates before chunking into batches of 20 so coarse
@@ -143,7 +161,9 @@ export function useZnsReverse(transfers: readonly Transfer[]) {
         const batch = await lookupNames(external, chain);
         if (request !== generation.current) return;
         batch.forEach((value, address) => found.set(address, value));
-        setLabels(new Map(found));
+        const next = new Map(found);
+        if (cacheGen === reverseCacheGen) reverseSessionCache.set(scope, next);
+        setLabels(next);
       }
       if (!found.size) setStatus("No registered names found");
     } catch {
