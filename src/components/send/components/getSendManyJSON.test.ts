@@ -115,6 +115,24 @@ describe("transaction with short memo", () => {
     expect(result).toHaveLength(1);
     expect(result[0].memo).toBe(memo);
   });
+
+  it("splits non-ASCII Cyrillic memos that exceed 512 UTF-8 bytes even when UTF-16 length is <= 512", () => {
+    const memo = "С".repeat(257); // 257 UTF-16 chars, 514 UTF-8 bytes
+    const result = getSendManyJSON(makePageState({ memo }));
+    expect(result.length).toBeGreaterThan(1);
+    for (const tx of result) {
+      expect(new TextEncoder().encode(tx.memo || "").length).toBeLessThanOrEqual(512);
+    }
+  });
+
+  it("omits Reply-To tag rather than splitting when tagging would push a Cyrillic memo over 512 UTF-8 bytes", () => {
+    const memo = "С".repeat(251); // 502 UTF-8 bytes; + "sybyr:alice\n" (12 bytes) = 514 bytes
+    const [tx] = recipientsToSendManyJSON(
+      [{ to: "u1shielded", amount: 1, memo, memoReplyTo: "" } as ToAddrClass],
+      "sybyr:alice",
+    );
+    expect(tx.memo).toBe(memo);
+  });
 });
 
 // ---------------------------------------------------------------------------

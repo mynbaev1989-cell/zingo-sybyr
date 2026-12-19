@@ -28,12 +28,15 @@ export function recipientsToSendManyJSON(
     const existingMemo: string = (to.memo || "") + (to.memoReplyTo || "");
     const shouldTag =
       Boolean(replyToTag) && canCarryReplyToMemo(to) && (!allowReplyToIndex || allowReplyToIndex(index));
-    const memo: string = shouldTag ? `${replyToTag}${existingMemo ? `\n${existingMemo}` : ""}` : existingMemo;
+    const taggedMemo: string = shouldTag ? `${replyToTag}${existingMemo ? `\n${existingMemo}` : ""}` : existingMemo;
+    // Never prepend a Reply-To tag if it would push the memo past 512 UTF-8 bytes
+    // and trigger "(1/n)" splitting ahead of sybyr:<name>.
+    const memo: string = shouldTag && Utils.utf8ByteLength(taggedMemo) <= 512 ? taggedMemo : existingMemo;
     const amount: number = parseInt((to.amount * 10 ** 8).toFixed(0));
 
     if (memo === "") {
       return [{ address: to.to, amount, memo: undefined }] as SendManyJsonType[];
-    } else if (memo.length <= 512) {
+    } else if (Utils.utf8ByteLength(memo) <= 512) {
       return [{ address: to.to, amount, memo }] as SendManyJsonType[];
     } else {
       // If the memo is more than 512 bytes, then we split it into multiple transactions.

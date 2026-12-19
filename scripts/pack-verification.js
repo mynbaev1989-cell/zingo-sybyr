@@ -93,15 +93,26 @@ for (const rel of filesToInclude) {
 console.log("[pack-verification] Creating zip archive...");
 let zipRes;
 if (process.platform === "win32") {
-  zipRes = spawnSync(
-    "powershell",
-    [
-      "-NoProfile",
-      "-Command",
-      "$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory($env:SYBYR_STAGE_DIR, $env:SYBYR_ZIP_PATH)",
-    ],
-    { cwd: ROOT, stdio: "inherit", shell: false, env: { ...process.env, SYBYR_STAGE_DIR: STAGE_DIR, SYBYR_ZIP_PATH: ZIP_PATH } },
-  );
+  // Use forward-slash ZIP entry names (PKWARE APPNOTE §4.4.17.1) so Linux/macOS extractors unpack cleanly.
+  const psZipScript = [
+    "$ProgressPreference='SilentlyContinue'",
+    "Add-Type -AssemblyName System.IO.Compression",
+    "Add-Type -AssemblyName System.IO.Compression.FileSystem",
+    "$root = (Resolve-Path $env:SYBYR_STAGE_DIR).Path.TrimEnd('\\','/')",
+    "$zip = [System.IO.Compression.ZipFile]::Open($env:SYBYR_ZIP_PATH, [System.IO.Compression.ZipArchiveMode]::Create)",
+    "try {",
+    "  Get-ChildItem -LiteralPath $root -Recurse -File | ForEach-Object {",
+    "    $rel = $_.FullName.Substring($root.Length + 1).Replace('\\', '/')",
+    "    [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $rel)",
+    "  }",
+    "} finally { if ($zip) { $zip.Dispose() } }",
+  ].join("\n");
+  zipRes = spawnSync("powershell", ["-NoProfile", "-Command", psZipScript], {
+    cwd: ROOT,
+    stdio: "inherit",
+    shell: false,
+    env: { ...process.env, SYBYR_STAGE_DIR: STAGE_DIR, SYBYR_ZIP_PATH: ZIP_PATH },
+  });
 } else {
   zipRes = spawnSync("zip", ["-r", ZIP_PATH, "."], { cwd: STAGE_DIR, stdio: "inherit", shell: false });
 }

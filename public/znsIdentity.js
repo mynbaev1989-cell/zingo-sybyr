@@ -187,6 +187,8 @@ function defaultVerifyProof(chain, reg, expectedName) {
   if (!Array.isArray(path) || path.length > 64 || !path.every((h) => typeof h === "string" && HEX64_RE.test(h))) {
     return false;
   }
+  // Guard against zcashname-sdk@0.12.0 ignoring high bits when index >= 2^path.length.
+  if (BigInt(index) >> BigInt(path.length) !== 0n) return false;
   const { ZNS } = require("zcashname-sdk");
   return new ZNS({ network: chain === "main" ? "mainnet" : "testnet" }).verifyProof({
     name: reg.name,
@@ -416,9 +418,16 @@ function createZnsIdentity(deps) {
     const c = chainOf(chain);
     if (!c) return { ok: false, reason: "unsupported-chain" };
     // Only external UAs of this chain: t-addresses and junk are dropped, not looked up.
-    const unique = Array.isArray(addresses)
-      ? [...new Set(addresses.filter((a) => typeof a === "string" && UA_RE[c].test(a)))].slice(0, REVERSE_MAX)
-      : [];
+    // Bounded scan prevents a huge renderer array from stalling the main event loop.
+    const uniqueSet = new Set();
+    if (Array.isArray(addresses)) {
+      const scanLimit = Math.min(addresses.length, 1000);
+      for (let i = 0; i < scanLimit && uniqueSet.size < REVERSE_MAX; i += 1) {
+        const a = addresses[i];
+        if (typeof a === "string" && UA_RE[c].test(a)) uniqueSet.add(a);
+      }
+    }
+    const unique = [...uniqueSet];
     const results = {};
     const pending = [];
     for (const address of unique) {
@@ -462,6 +471,7 @@ function createZnsIdentity(deps) {
     if (!url || !isAvatarHost(url.hostname)) return { dataUri: null, rttMs: 0 };
     try {
       // No clearnet fallback for avatars: an image fetch in the clear is a tracking pixel.
+      url.hash = "";
       const res = await getBytes(url.href, AVATAR_MAX_BYTES, null);
       if (res.status !== 200 || res.body.length > AVATAR_MAX_BYTES) return { dataUri: null, rttMs: res.rttMs };
       const mime = sniffImageMime(res.body);

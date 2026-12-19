@@ -62,7 +62,8 @@ export async function recipientVerdict(args: {
   }
   if (isNaN(amount)) amountError = "sendscreen.amount-empty";
 
-  const memoError: string | null = (memo + memoReplyTo).length > MAX_MEMO_LENGTH ? "sendscreen.memo-too-long" : null;
+  const memoError: string | null =
+    Utils.utf8ByteLength(memo + memoReplyTo) > MAX_MEMO_LENGTH ? "sendscreen.memo-too-long" : null;
 
   return {
     addressKind,

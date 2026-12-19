@@ -315,7 +315,7 @@ const ToAddrBox = ({
   const shielded: boolean =
     (addressKind === AddressKindEnum.sapling || addressKind === AddressKindEnum.unified) && !publicReceiver;
   const amountShown: string = isNaN(amountLocal) ? "0" : Utils.maxPrecisionTrimmed(amountLocal);
-  const memoLength: number = (memoLocal + toaddr.memoReplyTo).length;
+  const memoLength: number = Utils.utf8ByteLength(memoLocal + toaddr.memoReplyTo);
 
   if (collapsed) {
     // One line: who, how much, whether a memo rides along. The whole line is

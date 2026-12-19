@@ -69,6 +69,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
   const [quote, setQuote] = useState<(Quote & { expires: number }) | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [verified, setVerified] = useState(false);
   const mounted = useRef(false);
   useEffect(() => {
@@ -89,7 +90,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
   };
 
   const check = async () => {
-    if (!valid || busy) return;
+    if (!valid || busy || busyRef.current) return;
     // Все поля прошли ASCII-фильтр, поэтому длина совпадает с числом байт UTF-8.
     if (memo.length > 512) return setError("The claim memo exceeds 512 bytes. Choose a shorter address or name.");
     // Защита от повторной оплаты после перезапуска, пока прошлая отправка claim для того же имени ещё не подтверждена.
@@ -103,6 +104,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
     if (inFlightClaim) {
       return setError("A pending claim payment with this memo is already in flight. Check History before paying again.");
     }
+    busyRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -164,6 +166,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
         setError("Could not get a valid claim quote via Nym. Check the connection and try again.");
       }
     } finally {
+      busyRef.current = false;
       if (mounted.current) setBusy(false);
     }
   };
@@ -205,7 +208,8 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
         v.memos[0] === paid.memo,
     );
     const verify = async () => {
-      if (!confirmed || busy) return;
+      if (!confirmed || busy || busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
       setError("");
       try {
@@ -229,6 +233,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
           setError("Registration could not be verified for this address yet. Check again later without paying again.");
         }
       } finally {
+        busyRef.current = false;
         if (mounted.current) setBusy(false);
       }
     };

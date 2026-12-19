@@ -126,6 +126,9 @@ describe("zns utility", () => {
       expect(detectSpoofRisk("аlmatymeetup.zcash")).toBe(true);
       expect(detectSpoofRisk("alice\u200B.zcash")).toBe(true);
       expect(detectSpoofRisk("alice.zcash")).toBe(false);
+      expect(isZnsAlias("\uFEFFalice.zcash")).toBe(false);
+      expect(extractZnsName("\uFEFFalice.zcash")).toBeNull();
+      expect(extractZnsName("\u212A.zcash")).toBeNull();
     });
 
     it("rejects spoofed aliases before sending an IPC request", async () => {

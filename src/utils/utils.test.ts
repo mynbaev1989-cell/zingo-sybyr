@@ -286,6 +286,17 @@ describe("utf16Split", () => {
   it("returns empty array for empty string", () => {
     expect(Utils.utf16Split("", 4)).toEqual([]);
   });
+
+  it("counts 2-byte Cyrillic/Kazakh and 3-byte CJK code points accurately in UTF-8 bytes", () => {
+    expect(Utils.utf8ByteLength("Сәлем")).toBe(10);
+    expect(Utils.utf8ByteLength("あ".repeat(171))).toBe(513);
+    const cyrChunks = Utils.utf16Split("С".repeat(300), 505);
+    expect(cyrChunks.length).toBe(2);
+    for (const chunk of cyrChunks) {
+      expect(Utils.utf8ByteLength(chunk)).toBeLessThanOrEqual(505);
+    }
+    expect(cyrChunks.join("")).toBe("С".repeat(300));
+  });
 });
 
 // ---------------------------------------------------------------------------

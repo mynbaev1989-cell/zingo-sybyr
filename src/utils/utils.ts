@@ -342,6 +342,30 @@ export default class Utils {
     return `${fiat.currency} ${fiat.price.toFixed(2)} / ZEC`;
   }
 
+  /** Exact UTF-8 byte length of a JS string (matching TextEncoder / Zcash 512-byte memo limit). */
+  static utf8ByteLength(s: string): number {
+    let bytes: number = 0;
+    for (let i = 0; i < s.length; i++) {
+      const code: number = s.charCodeAt(i);
+      if (code <= 0x7f) {
+        bytes += 1;
+      } else if (code <= 0x7ff) {
+        bytes += 2;
+      } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < s.length) {
+        const next: number = s.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 4;
+          i += 1;
+        } else {
+          bytes += 3;
+        }
+      } else {
+        bytes += 3;
+      }
+    }
+    return bytes;
+  }
+
   static utf16Split(s: string, chunksize: number): string[] {
     const ans: string[] = [];
 
@@ -349,8 +373,8 @@ export default class Utils {
     let currentLen: number = 0;
     const a: string[] = [...s];
     for (let i = 0; i < a.length; i++) {
-      // Each UTF-16 char will take upto 4 bytes when encoded
-      const utf8len: number = a[i].length > 1 ? 4 : 1;
+      // Exact UTF-8 byte length of this Unicode scalar value (1..4 bytes).
+      const utf8len: number = Utils.utf8ByteLength(a[i]);
 
       // Test if adding it will exceed the size
       if (currentLen + utf8len > chunksize) {

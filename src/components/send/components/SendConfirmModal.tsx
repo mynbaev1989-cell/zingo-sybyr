@@ -60,6 +60,14 @@ export const worstPrivacyLevel = (levels: string[]): string => {
   );
 };
 
+/** True when the parsed address has no shielded receiver (transparent, TEX, or transparent-only UA). */
+const isNonShieldedAddressInfo = (info: Awaited<ReturnType<typeof Utils.getAddressInfo>>): boolean =>
+  !!info &&
+  (info.kind === AddressKindEnum.transparent ||
+    info.kind === AddressKindEnum.tex ||
+    (info.kind === AddressKindEnum.unified &&
+      !info.receivers.some((r) => r === "orchard" || r === "sapling" || r === "ironwood")));
+
 /** A privacy level as the badge that says it, or none for a verdict not reached. */
 const PRIVACY_LOOK: { [level: string]: { key: string; tone: Tone } } = {
   Private: { key: "send.private", tone: "accent" },
@@ -130,6 +138,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   const recipients: ToAddrClass[] = sendPageState.toaddrs;
   const currency: string = info.currencyName;
   const [privacyLevels, setPrivacyLevels] = useState<string[]>([]);
+  const [nonShieldedRecipients, setNonShieldedRecipients] = useState<boolean[]>([]);
   const [phase, setPhase] = useState<Phase>({ kind: "review" });
   const [sent, setSent] = useState<Sent>({ total: 0, who: "", count: 1, nymOn: true });
   const [creating, setCreating] = useState<boolean>(true);
@@ -169,7 +178,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     ((recipient.memo || "") + (recipient.memoReplyTo || "")).startsWith("ZNS:"),
   );
   const canAttachReplyToAt = (recipient: ToAddrClass, index: number): boolean =>
-    canCarryReplyToMemo(recipient) && privacyLevels[index] !== "Deshielded";
+    canCarryReplyToMemo(recipient) && privacyLevels[index] !== "Deshielded" && !nonShieldedRecipients[index];
   const hasReplyToTarget = !hasProtocolZnsMemo && recipients.some((r, idx) => canAttachReplyToAt(r, idx));
   const replyToName = hasReplyToTarget && currentWallet ? extractZnsName(currentWallet.alias) : null;
   const replyToTag = includeZnsReplyTo && replyToName ? `sybyr:${replyToName}` : undefined;
@@ -178,7 +187,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     recipients.some((recipient, index) => {
       if (!canAttachReplyToAt(recipient, index)) return false;
       const memo = (recipient.memo || "") + (recipient.memoReplyTo || "");
-      return new TextEncoder().encode(`${replyToTag}${memo ? `\n${memo}` : ""}`).length > 512;
+      return Utils.utf8ByteLength(`${replyToTag}${memo ? `\n${memo}` : ""}`) > 512;
     });
   const profileLookupKey = JSON.stringify(
     recipients
@@ -392,17 +401,23 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   useEffect(() => {
     let cancelled: boolean = false;
     (async () => {
-      const levels: string[] = await Promise.all(
-        recipients.map((toaddr: ToAddrClass) => getPrivacyLevel(toaddr, sendingTotal)),
-      );
+      const [levels, nonShielded] = await Promise.all([
+        Promise.all(recipients.map((toaddr: ToAddrClass) => getPrivacyLevel(toaddr, sendingTotal))),
+        Promise.all(
+          recipients.map(async (toaddr: ToAddrClass) =>
+            isNonShieldedAddressInfo(await Utils.getAddressInfo(toaddr.to, currentChainName)),
+          ),
+        ),
+      ]);
       if (!cancelled) {
         setPrivacyLevels(levels);
+        setNonShieldedRecipients(nonShielded);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [getPrivacyLevel, sendingTotal, recipients]);
+  }, [getPrivacyLevel, sendingTotal, recipients, currentChainName]);
 
   // Creating, then on its way: the wallet answers only once both are over.
   useEffect(() => {
@@ -468,10 +483,21 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
       showSnackbar(t("send.not-authorized"));
       return;
     }
+    let resolvedNonShielded: boolean[] = nonShieldedRecipients;
+    if (replyToTag) {
+      resolvedNonShielded = await Promise.all(
+        recipients.map(async (recipient: ToAddrClass) =>
+          isNonShieldedAddressInfo(await Utils.getAddressInfo(recipient.to, currentChainName)),
+        ),
+      );
+      if (!isOpenRef.current || walletIdRef.current !== walletIdAtClick) {
+        return;
+      }
+    }
     const sendJson: SendManyJsonType[] = getSendManyJSON(
       sendPageState,
       replyToTag,
-      (index: number) => privacyLevels[index] !== "Deshielded",
+      (index: number) => privacyLevels[index] !== "Deshielded" && !resolvedNonShielded[index],
     );
     const first: ToAddrClass = recipients[0];
     setSent({

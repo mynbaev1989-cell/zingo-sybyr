@@ -128,4 +128,34 @@ describe("ZnsProfileCard", () => {
     render(<ZnsProfileCard name="alice.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />);
     expect(await screen.findByText(/mixed-script or invisible characters/i)).toBeInTheDocument();
   });
+
+  it("warns on Hangul Filler, Roman numeral, and Kelvin sign spoofs while allowing pure Kazakh", async () => {
+    for (const bad of ["Alice\u3164", "A\u217C\u2170\u217De", "\u212Aen"]) {
+      jest.spyOn(zns, "lookupZcashMeProfile").mockResolvedValueOnce({
+        ok: true,
+        profile: { ...baseProfile, displayName: bad },
+        addressMismatch: false,
+        verdict: "verified-match",
+        route: "nym",
+        rttMs: 11,
+      });
+      const { unmount } = render(
+        <ZnsProfileCard name="alice.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />,
+      );
+      expect(await screen.findByText(/mixed-script or invisible characters/i)).toBeInTheDocument();
+      unmount();
+    }
+
+    jest.spyOn(zns, "lookupZcashMeProfile").mockResolvedValueOnce({
+      ok: true,
+      profile: { ...baseProfile, displayName: "Қазақстан" },
+      addressMismatch: false,
+      verdict: "verified-match",
+      route: "nym",
+      rttMs: 11,
+    });
+    render(<ZnsProfileCard name="kz.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />);
+    expect(await screen.findByText("Қазақстан")).toBeInTheDocument();
+    expect(screen.queryByText(/mixed-script or invisible characters/i)).not.toBeInTheDocument();
+  });
 });

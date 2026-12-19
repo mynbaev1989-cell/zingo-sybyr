@@ -23,7 +23,8 @@ function runStep(label, cmd, args, extraEnv = {}) {
     env: { ...process.env, ...extraEnv },
   });
   if (res.status !== 0) {
-    console.error(`FAIL: ${label} (exit ${res.status})`);
+    const detail = res.error ? ` (${res.error.message})` : ` (exit ${res.status})`;
+    console.error(`FAIL: ${label}${detail}`);
     process.exit(res.status || 1);
   }
 }
@@ -158,12 +159,14 @@ function checkLavaMoatPolicyHash() {
     checkNoRendererExternalFetch();
     checkLavaMoatPolicyHash();
 
-    runStep("Verify zero uncommitted LavaMoat policy drift", "git", [
-      "diff",
-      "--exit-code",
-      "--",
-      "lavamoat/webpack/policy.json",
-    ]);
+    if (fs.existsSync(path.join(ROOT, ".git"))) {
+      runStep("Verify zero uncommitted LavaMoat policy drift", "git", [
+        "diff",
+        "--exit-code",
+        "--",
+        "lavamoat/webpack/policy.json",
+      ]);
+    }
 
     const publicJsFiles = fs
       .readdirSync(path.join(ROOT, "public"))
@@ -179,13 +182,12 @@ function checkLavaMoatPolicyHash() {
     ]);
 
     const mainTestPath = path.join(ROOT, "public", "znsIdentity.test.js");
-    if (fs.existsSync(mainTestPath)) {
-      runStep("Electron main ZNS identity security tests (A1, A2, A4, A5)", "node", [
-        "public/znsIdentity.test.js",
-      ]);
-    } else {
-      console.log("\n==> [sybyr:verify] Skipping public/znsIdentity.test.js (Track 1 pending Gate 1)");
+    if (!fs.existsSync(mainTestPath)) {
+      throw new Error("Required main-process security suite missing: public/znsIdentity.test.js");
     }
+    runStep("Electron main ZNS identity security tests (A1, A2, A4, A5)", process.execPath, [
+      "public/znsIdentity.test.js",
+    ]);
 
     const swapSecrets = path.join(ROOT, "src", "swap", "swapKitSecrets.ts");
     const swapSecretsTemplate = path.join(ROOT, "src", "swap", "swapKitSecrets.copy.ts");
@@ -196,7 +198,7 @@ function checkLavaMoatPolicyHash() {
 
     runStep(
       "Jest unit & design-token tests",
-      "node",
+      process.execPath,
       [
         "scripts/test.js",
         "tokens|sybyrVectors|zns|NameResult|ZnsProfile|SendConfirm|Addressbook|recheckZns|refreshZns|getSendManyJSON|DashboardExtras|znsReverse|History|TransferDrawer|Messages|Receive|VerifyAddress|MixnetDoctor|ClaimZns",
@@ -206,9 +208,12 @@ function checkLavaMoatPolicyHash() {
       { CI: "true" },
     );
 
-    const e2ePath = path.join(ROOT, "scripts", "sybyr-e2e.js");
-    if (fs.existsSync(e2ePath) && process.argv.includes("--e2e")) {
-      runStep("SES lockdown forbiddenFetch live E2E proof", "node", ["scripts/sybyr-e2e.js"]);
+    if (process.argv.includes("--e2e")) {
+      const e2ePath = path.join(ROOT, "scripts", "sybyr-e2e.js");
+      if (!fs.existsSync(e2ePath)) {
+        throw new Error("Required E2E proof script missing: scripts/sybyr-e2e.js");
+      }
+      runStep("SES lockdown forbiddenFetch live E2E proof", process.execPath, ["scripts/sybyr-e2e.js"]);
     }
 
     console.log("\nALL SYBYR VERIFICATION GATES PASSED.");

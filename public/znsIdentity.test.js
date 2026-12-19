@@ -830,6 +830,90 @@ test("AUDIT-04/06/09/10/11: bounded cache, nym stopped classification, 1y..5y te
   assert.strictEqual(prof.rttMs, 1350);
 });
 
+test("AUDIT-R5: out-of-bounds Merkle index rejected, bounded reverse scan, avatar fragment stripped", async () => {
+  // Out-of-bounds Merkle index (index >= 2^path.length) must fail under real defaultVerifyProof
+  const zero64 = "0".repeat(64);
+  const { ZNS } = require("zcashname-sdk");
+  const realLeaf = Buffer.from(
+    new ZNS({ network: "mainnet" }).hashLeaf({
+      name: "alice",
+      address: UA_MAIN,
+      nonce: 0,
+      lastAction: zero64,
+    }),
+  ).toString("hex");
+  let oobCalls = 0;
+  const oobIndexNative = fakeNative({
+    post: () => {
+      oobCalls += 1;
+      return rpcOk({
+        name: "alice",
+        address: UA_MAIN,
+        nonce: 0,
+        last_action: zero64,
+        proof: { index: 999999, path: [], root: realLeaf },
+      });
+    },
+  });
+  const oobZns = createZnsIdentity({
+    getNative: () => oobIndexNative,
+    sleep: () => Promise.resolve(),
+    randomInt: () => 0,
+  });
+  const oobRes = await oobZns.resolve("alice", "main");
+  assert.strictEqual(oobRes.proofVerified, false);
+  // Failed proof must never be cached
+  await oobZns.resolve("alice", "main");
+  assert.strictEqual(oobCalls, 2);
+  // Sanity: valid index 0 with the same real leaf verifies true
+  const validLeafNative = fakeNative({
+    post: () =>
+      rpcOk({
+        name: "alice",
+        address: UA_MAIN,
+        nonce: 0,
+        last_action: zero64,
+        proof: { index: 0, path: [], root: realLeaf },
+      }),
+  });
+  const validRes = await createZnsIdentity({
+    getNative: () => validLeafNative,
+    sleep: () => Promise.resolve(),
+    randomInt: () => 0,
+  }).resolve("alice", "main");
+  assert.strictEqual(validRes.proofVerified, true);
+
+  // Bounded reverse scan: huge array with valid Bech32 UAs at start finishes cleanly and caps at 20
+  const bech32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+  const hugeInput = Array.from({ length: 5000 }, (_, i) =>
+    i < 25 ? `utest1${bech32[i]}${"a".repeat(69)}` : "junk",
+  );
+  let revPostCalls = 0;
+  const revNative = fakeNative({
+    post: () => {
+      revPostCalls += 1;
+      return rpcOk([]);
+    },
+  });
+  const revOut = await make(revNative).zns.reverse(hugeInput, "test");
+  assert.strictEqual(revOut.ok, true);
+  assert.strictEqual(revPostCalls, 20);
+
+  // Avatar URL with #fragment has hash stripped before Rust mixnet_fetch_bytes
+  let seenAvatarUrl = null;
+  const fragNative = profileNative(
+    (url) => {
+      seenAvatarUrl = url;
+      return { status: 200, content_type: "image/png", body_base64: PNG.toString("base64"), rtt_ms: 10 };
+    },
+    "https://fpwrazvgrmatlajjzdiq.supabase.co/storage/v1/object/public/a.png#v=1",
+  );
+  const fragProf = await make(fragNative).zns.profile("zechariah", "main", { znsAddress: UA_MAIN });
+  assert.strictEqual(fragProf.ok, true);
+  assert.strictEqual(seenAvatarUrl, "https://fpwrazvgrmatlajjzdiq.supabase.co/storage/v1/object/public/a.png");
+  assert.ok(fragProf.profile.avatarDataUri.startsWith("data:image/png;base64,"));
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

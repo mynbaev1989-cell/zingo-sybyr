@@ -173,11 +173,8 @@ async function runLiveNymProof(native) {
 }
 
 async function main() {
-  const isLive = process.argv.includes("--live");
   console.log(`[sybyr-e2e] SES lockdown active: ${sesActive}`);
-  if (isLive) {
-    assert.strictEqual(sesActive, true, "--live requires active SES lockdown");
-  }
+  assert.strictEqual(sesActive, true, "sybyr-e2e requires active SES lockdown");
   assert.ok(fs.existsSync(NATIVE_PATH), `Compiled native addon not found at ${NATIVE_PATH}. Run yarn neon first.`);
 
   const vectors = JSON.parse(fs.readFileSync(VECTORS_PATH, "utf8"));
@@ -188,16 +185,11 @@ async function main() {
     typeof native.mixnet_fetch_bytes === "function" &&
     typeof native.set_zns_custom_host === "function";
 
-  if (!hasTrack1Exports) {
-    assert.strictEqual(
-      isLive,
-      false,
-      "--live requires Track 1 native exports (mixnet_post, mixnet_fetch_bytes, set_zns_custom_host)",
-    );
-    console.log("[sybyr-e2e] Baseline native.node loaded cleanly (Track 1 mixnet_post exports not present).");
-    assert.strictEqual(clearnetFetchAttempts, 0, "Zero clearnet fetch attempts allowed");
-    return;
-  }
+  assert.strictEqual(
+    hasTrack1Exports,
+    true,
+    "src/native.node is missing Track 1 exports (mixnet_post, mixnet_fetch_bytes, set_zns_custom_host). Rebuild with yarn neon.",
+  );
 
   console.log("[sybyr-e2e] Track 1 native exports detected — verifying Attack A1 (Rust SSRF URL guard)...");
   for (const item of vectors.ssrf_url_guard.mixnet_post_rejected) {

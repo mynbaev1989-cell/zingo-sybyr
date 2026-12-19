@@ -20,11 +20,20 @@ const safeAvatar = (value: string | null): boolean =>
 // Latin names (including standard accents).
 const hasIdentitySpoof = (value: string | null): boolean => {
   if (!value) return false;
-  if (/[\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFE00-\uFE0F\uFEFF]|\p{Cf}/u.test(value)) {
+  if (
+    /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\u2800\u3164\uFE00-\uFE0F\uFEFF\u{E0100}-\u{E01EF}]|\p{Cf}|\p{Cc}/u.test(
+      value,
+    )
+  ) {
     return true;
   }
   if (/[\uFF00-\uFFEF\u{1D400}-\u{1D7FF}]/u.test(value)) return true;
-  return /[A-Za-z]/.test(value) && /[\u0370-\u03FF\u0400-\u052F\u0530-\u058F\u13A0-\u13FF]/.test(value);
+  return (
+    /[A-Za-z]/.test(value) &&
+    /[\u0250-\u02AF\u0370-\u03FF\u0400-\u052F\u0530-\u058F\u13A0-\u13FF\u1C80-\u1C8F\u1D00-\u1DBF\u1F00-\u1FFF\u2100-\u218F\uA640-\uA69F]/.test(
+      value,
+    )
+  );
 };
 
 /** Shows the ZNS recipient and the corresponding public Zcash.me profile. */

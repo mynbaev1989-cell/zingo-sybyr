@@ -71,11 +71,13 @@ const profileCache: Map<string, ProfileCacheEntry> = new Map();
 
 /** True if `s` looks like a ZNS alias (e.g. "alice.zcash" or "alice.zec"). */
 export function isZnsAlias(s: string): boolean {
+  if (detectSpoofRisk(s)) return false;
   return ZNS_ALIAS_RE.test(s.trim());
 }
 
 /** Strips the suffix; returns null if `s` is not a valid alias. */
 export function extractZnsName(s: string): string | null {
+  if (detectSpoofRisk(s)) return null;
   const m = s.trim().toLowerCase().match(ZNS_ALIAS_RE);
   return m ? m[1] : null;
 }

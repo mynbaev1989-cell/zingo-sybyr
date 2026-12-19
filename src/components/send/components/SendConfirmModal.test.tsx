@@ -732,6 +732,31 @@ describe("SendConfirmModal review", () => {
       expect(await screen.findByText("Deshielded")).toBeInTheDocument();
       expect(screen.queryByLabelText(/Include my ZNS Reply-To/i)).not.toBeInTheDocument();
     });
+
+    it("never attaches Reply-To to a transparent-only UA even before privacyLevels resolves or when from is empty", async () => {
+      (ipcRenderer.invoke as jest.Mock).mockResolvedValue(true);
+      (native.parse_address as jest.Mock).mockResolvedValue(
+        JSON.stringify({
+          status: "success",
+          chain_name: ServerChainNameEnum.mainChainName,
+          address_kind: "unified",
+          receivers_available: ["transparent"],
+        }),
+      );
+      const sendTransaction = jest.fn().mockResolvedValue("txid-ua-transparent-race");
+      const namedWallet = { ...mainnetWallet, alias: "zingosybyr.zcash" };
+      render(
+        <SendConfirmModal
+          {...makeProps({ toaddr: { to, amount: 1 }, balance: { confirmedOrchardBalance: 0 }, sendTransaction })}
+        />,
+        { contextOverrides: { currentWallet: namedWallet } },
+      );
+      const checkbox = screen.queryByRole("checkbox", { name: /Include my ZNS Reply-To/i });
+      if (checkbox) fireEvent.click(checkbox);
+      fireEvent.click(screen.getByRole("button", { name: /Confirm & send/ }));
+      await waitFor(() => expect(sendTransaction).toHaveBeenCalledTimes(1));
+      expect(sendTransaction.mock.calls[0][0][0].memo).toBeUndefined();
+    });
   });
 
   it("Tests that the fee, the privacy, the route and the total are stated once", () => {

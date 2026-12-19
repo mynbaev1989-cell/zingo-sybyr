@@ -449,6 +449,21 @@ describe("ToAddrBox", () => {
     });
   });
 
+  it("measures Cyrillic/Kazakh memos in UTF-8 bytes and flags 257 chars (514 bytes) as too long", async () => {
+    (native.parse_address as jest.Mock).mockResolvedValue(
+      JSON.stringify({
+        status: "success",
+        address_kind: "unified",
+        chain_name: "main",
+        receivers_available: ["orchard"],
+      }),
+    );
+    const toaddr = Object.assign(new ToAddrClass(), { to: "u1abc", memo: "С".repeat(257) });
+    render(<ToAddrBox {...makeProps({ toaddr })} />);
+    expect(await screen.findByText(/Memo is too long/)).toBeInTheDocument();
+    expect(screen.getByText("514/511")).toBeInTheDocument();
+  });
+
   it("shows 'not a Zcash address' when parse_address returns nothing for a non-alias", async () => {
     (native.parse_address as jest.Mock).mockResolvedValue("");
     const toaddr = Object.assign(new ToAddrClass(), { to: "garbage!" });

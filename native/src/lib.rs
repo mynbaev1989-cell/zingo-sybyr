@@ -2670,7 +2670,7 @@ fn zns_https_url(url: &str) -> Result<(http::Uri, String), ZingolibError> {
     if authority.as_str().contains('@') {
         return Err(zns_reject("userinfo not allowed"));
     }
-    if authority.port().is_some_and(|port| port.as_u16() != 443) {
+    if authority.port().is_some_and(|port| port.as_str() != "443") {
         return Err(zns_reject("port must be 443"));
     }
     // Явный ":" без числа http::Uri пропускает как порт None.
@@ -2864,6 +2864,7 @@ mod zns_guard_tests {
         for bad in [
             "http://main.zcashnames.com/",
             "https://main.zcashnames.com:8443/",
+            "https://main.zcashnames.com:0443/",
             "https://main.zcashnames.com:/",
             "https://user@main.zcashnames.com/",
             "https://main.zcashnames.com@evil.com/",
