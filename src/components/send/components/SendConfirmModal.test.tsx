@@ -326,6 +326,16 @@ describe("SendConfirmModal", () => {
 
     beforeEach(() => authorize.mockReset().mockResolvedValue(true));
 
+    it("does not send while the fee is being re-quoted (sendFee reset to 0 after a ZNS move)", async () => {
+      const sendTransaction = jest.fn().mockResolvedValue("txid-unpriced");
+      render(<SendConfirmModal {...makeProps({ sendTransaction, sendFee: 0 })} />);
+      const button = screen.getByRole("button", { name: /Confirm & send/ });
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(authorize).not.toHaveBeenCalledWith("spend:authorize");
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
 
     it("keeps the ZNS Reply-To option off by default and omits the tag", async () => {
       const sendTransaction = jest.fn().mockResolvedValue("txid-reply-default");

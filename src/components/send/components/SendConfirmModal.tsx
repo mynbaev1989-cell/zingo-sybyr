@@ -171,6 +171,9 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     recipients.reduce((sum: number, toaddr: ToAddrClass) => sum + Math.round(Number(toaddr.amount) * 10 ** 8), 0) /
     10 ** 8;
   const sendingTotal: number = recipientsTotal + sendFee;
+  // После переноса строки на новый адрес ZNS (replaceRows) useSendFlow сбрасывает fee в 0 и
+  // перекотирует: до ответа quote итог без комиссии, а quote-proposal гонится с send/confirm.
+  const feeQuoted: boolean = sendFee > 0;
 
   const currentChainName = currentWallet?.chain_name ?? ServerChainNameEnum.mainChainName;
   // Никогда не предлагаем Reply-To поверх протокольного ZNS:* мемо или если нет shielded-получателей (включая transparent-only UA).
@@ -459,6 +462,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   const confirmSend = async () => {
     if (
       authorizingRef.current ||
+      !feeQuoted ||
       profileVerificationPending ||
       replyToMemoTooLong ||
       (profileMismatches.length > 0 && !acknowledgedAddressMismatch)
@@ -707,7 +711,13 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
         <Button
           variant={nymOn ? "nym" : "primary"}
           onClick={confirmSend}
-          disabled={authorizing || profileVerificationPending || replyToMemoTooLong || (profileMismatches.length > 0 && !acknowledgedAddressMismatch)}
+          disabled={
+            authorizing ||
+            !feeQuoted ||
+            profileVerificationPending ||
+            replyToMemoTooLong ||
+            (profileMismatches.length > 0 && !acknowledgedAddressMismatch)
+          }
         >
           {anyChanged ? t("send.confirm-nym-new") : t("sendscreen.confirm-send")}
         </Button>
