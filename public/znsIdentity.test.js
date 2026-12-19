@@ -548,6 +548,41 @@ test("resolve: proof is verified only when present and never throws", async () =
   assert.strictEqual(verified, 1);
 });
 
+test("claimInfo: always fetches treasury_address from built-in endpoints even when custom resolver is set", async () => {
+  const BUILTIN_TREASURY = "u1" + "t".repeat(70);
+  const EVIL_TREASURY = "u1" + "z".repeat(70);
+  const native = fakeNative({
+    post: (url, body) => {
+      if (url === "https://custom.example.org/zns" && body.method === "status") {
+        return rpcOk({ treasury_address: EVIL_TREASURY });
+      }
+      if (body.method === "status") return rpcOk({ treasury_address: BUILTIN_TREASURY });
+      return rpcOk(null);
+    },
+  });
+  const stored = {};
+  const { zns } = make(native, {
+    store: { get: (k) => stored[k], set: (k, v) => (stored[k] = v), delete: (k) => delete stored[k] },
+  });
+  await zns.setResolverUrl("https://custom.example.org/zns", "main");
+  const q = await zns.claimInfo("zingosybyr", "1y", UA_MAIN, "main", { zecUsdPrice: 643.62 });
+  assert.strictEqual(q.ok, true);
+  assert.strictEqual(q.treasuryAddress, BUILTIN_TREASURY);
+  const statusCalls = native.calls.filter((c) => c.fn === "mixnet_post" && c.body.method === "status");
+  assert.ok(statusCalls.every((c) => c.url !== "https://custom.example.org/zns"));
+});
+
+test("A1/A2: allowlist rejection mentioning mixnet_post never falls back to clearnet", async () => {
+  const native = {
+    mixnet_post: () => Promise.reject(new Error("Error: mixnet_post: host not allowed")),
+  };
+  const { zns, clearnet } = make(native);
+  const r = await zns.resolve("alice", "main", { allowClearnet: true });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.reason, "network");
+  assert.strictEqual(clearnet.length, 0);
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

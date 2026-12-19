@@ -84,14 +84,21 @@ async function runLiveNymProof(native) {
       sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 200))),
     });
 
+    async function withNymRetry(fn, isGood) {
+      let out = await fn();
+      if (isGood(out)) return out;
+      await waitForNymReady(native, 30000);
+      return fn();
+    }
+
     // 1. Live Testnet doctorProbe OVER NYM
-    const probe = await zns.doctorProbe("test");
+    const probe = await withNymRetry(() => zns.doctorProbe("test"), (r) => r && r.ok);
     assert.strictEqual(probe.ok, true, `doctorProbe failed: ${JSON.stringify(probe)}`);
     assert.ok(probe.syncedHeight > 4700000, `unexpected syncedHeight: ${probe.syncedHeight}`);
     console.log(`[sybyr-e2e --live] 1/6 doctorProbe(test) OVER NYM: height=${probe.syncedHeight}, rtt=${probe.rttMs}ms`);
 
     // 2. Live Testnet resolve("almatymeetup") OVER NYM + cache hit
-    const resTest = await zns.resolve("almatymeetup", "test");
+    const resTest = await withNymRetry(() => zns.resolve("almatymeetup", "test"), (r) => r && r.ok);
     assert.strictEqual(resTest.ok, true, `resolve(almatymeetup) failed: ${JSON.stringify(resTest)}`);
     assert.strictEqual(resTest.route, "nym", `expected nym route, got ${resTest.route}`);
     assert.ok(resTest.address.startsWith("utest1"), "expected utest1 UA");
@@ -104,7 +111,7 @@ async function runLiveNymProof(native) {
     console.log("[sybyr-e2e --live]     RAM cache hit verified: route=cache, rtt=0ms");
 
     // 3. Live Testnet reverse([almatymeetupAddr]) OVER NYM
-    const revTest = await zns.reverse([resTest.address], "test");
+    const revTest = await withNymRetry(() => zns.reverse([resTest.address], "test"), (r) => r && r.ok);
     assert.strictEqual(revTest.ok, true, `reverse failed: ${JSON.stringify(revTest)}`);
     const entry = revTest.results[resTest.address];
     assert.ok(entry && entry.names.some((n) => n.name === "almatymeetup"), `expected almatymeetup in ${JSON.stringify(entry)}`);
@@ -112,14 +119,17 @@ async function runLiveNymProof(native) {
     console.log(`[sybyr-e2e --live] 3/6 reverse(test) OVER NYM: found [${entry.names.map((n) => n.name).join(", ")}] (${entry.rttMs}ms)`);
 
     // 4. Live Mainnet resolve("zechariah") OVER NYM
-    const resMain = await zns.resolve("zechariah", "main");
+    const resMain = await withNymRetry(() => zns.resolve("zechariah", "main"), (r) => r && r.ok);
     assert.strictEqual(resMain.ok, true, `resolve(zechariah) failed: ${JSON.stringify(resMain)}`);
     assert.strictEqual(resMain.route, "nym");
     assert.ok(resMain.address.startsWith("u1"), "expected u1 Mainnet UA");
     console.log(`[sybyr-e2e --live] 4/6 resolve(zechariah, main) OVER NYM: ${resMain.address.slice(0, 18)}... via ${resMain.endpoint} (${resMain.rttMs}ms)`);
 
     // 5. Live Mainnet profile("zechariah") + AVATAR BYTES FETCHED OVER NYM!
-    const prof = await zns.profile("zechariah", "main", { znsAddress: resMain.address });
+    const prof = await withNymRetry(
+      () => zns.profile("zechariah", "main", { znsAddress: resMain.address }),
+      (r) => r && r.ok && Boolean(r.profile && r.profile.avatarDataUri),
+    );
     assert.strictEqual(prof.ok, true, `profile(zechariah) failed: ${JSON.stringify(prof)}`);
     assert.strictEqual(prof.route, "nym");
     assert.strictEqual(prof.addressMismatch, false);
@@ -134,7 +144,10 @@ async function runLiveNymProof(native) {
     );
 
     // 6. Live Testnet claimInfo("zingosybyr", "1y") OVER NYM
-    const quote = await zns.claimInfo("zingosybyr", "1y", resTest.address, "test", { zecUsdPrice: 643.62 });
+    const quote = await withNymRetry(
+      () => zns.claimInfo("zingosybyr", "1y", resTest.address, "test", { zecUsdPrice: 643.62 }),
+      (r) => r && r.ok,
+    );
     assert.strictEqual(quote.ok, true, `claimInfo failed: ${JSON.stringify(quote)}`);
     assert.strictEqual(quote.route, "nym");
     assert.ok(quote.treasuryAddress.startsWith("utest1"), "expected live treasuryAddress");
@@ -160,7 +173,11 @@ async function runLiveNymProof(native) {
 }
 
 async function main() {
+  const isLive = process.argv.includes("--live");
   console.log(`[sybyr-e2e] SES lockdown active: ${sesActive}`);
+  if (isLive) {
+    assert.strictEqual(sesActive, true, "--live requires active SES lockdown");
+  }
   assert.ok(fs.existsSync(NATIVE_PATH), `Compiled native addon not found at ${NATIVE_PATH}. Run yarn neon first.`);
 
   const vectors = JSON.parse(fs.readFileSync(VECTORS_PATH, "utf8"));
@@ -172,7 +189,12 @@ async function main() {
     typeof native.set_zns_custom_host === "function";
 
   if (!hasTrack1Exports) {
-    console.log("[sybyr-e2e] Baseline native.node loaded cleanly (Track 1 mixnet_post exports pending Gate 1).");
+    assert.strictEqual(
+      isLive,
+      false,
+      "--live requires Track 1 native exports (mixnet_post, mixnet_fetch_bytes, set_zns_custom_host)",
+    );
+    console.log("[sybyr-e2e] Baseline native.node loaded cleanly (Track 1 mixnet_post exports not present).");
     assert.strictEqual(clearnetFetchAttempts, 0, "Zero clearnet fetch attempts allowed");
     return;
   }

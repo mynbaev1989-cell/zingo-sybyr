@@ -276,6 +276,13 @@ it("does not reuse a confirmed payment that predates this draft", async () => {
   expect(registration()).toBeDisabled();
 });
 
+it("blocks starting a duplicate claim while a matching payment is still in flight", async () => {
+  openClaim({ valueTransfers: [{ ...payment, status: "mempool" } as ValueTransferClass] });
+  check();
+  expect(await screen.findByText(/already in flight/i)).toBeInTheDocument();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 it("delays a failed rename for retry without making another payment", async () => {
   const { valueTransfers } = await review();
   valueTransfers.push(payment);

@@ -188,20 +188,20 @@
   },
   "reverse_lookup_filter": {
     "own_addresses": [
-      "utest1ownwalletaddress000000000000000000000000000000"
+      "utest1037z9852yl45va4l0mu6uzk3pgr5cx5z3x7ljqmv70206l6m0dx8xpsav53jc4h5ur5wcdruwt7vgxtxgu58xlhqesr3emcefvxl7sa8"
     ],
     "transfers": [
-      { "kind": "sent", "address": "utest1externalrecipient111111111111111111111111111" },
-      { "kind": "sent", "address": "utest1ownwalletaddress000000000000000000000000000000" },
-      { "kind": "received", "address": "utest1senderaddress2222222222222222222222222222222" },
-      { "kind": "sent", "address": "tmTransparentAddr333333333333333333" },
-      { "kind": "sent", "address": "t1MainnetTransparent4444444444444444" },
-      { "kind": "sent", "address": "u1mainnetexternal55555555555555555555555555555555" },
-      { "kind": "sent", "address": "utest1externalrecipient111111111111111111111111111" }
+      { "type": "sent", "address": "utest1ht8rwfa5jrac5j3yth40n64wlfhm45xnyxhnfgtxv2a6cz2yd3k0cpsupj83qael3zl3l5y3e5n2hzs9d67sc" },
+      { "type": "sent", "address": "utest1037z9852yl45va4l0mu6uzk3pgr5cx5z3x7ljqmv70206l6m0dx8xpsav53jc4h5ur5wcdruwt7vgxtxgu58xlhqesr3emcefvxl7sa8" },
+      { "type": "received", "address": "utest1senderaddress222222222222222222222222222222222222222222222222222222222222222222222222" },
+      { "type": "sent", "address": "tmTransparentAddr333333333333333333" },
+      { "type": "sent", "address": "t1MainnetTransparent4444444444444444" },
+      { "type": "sent", "address": "u14lms6q2sg984hhng068lqesatnak86mlg297x0qkqsvkqgk2m7dyj5x2grlku3adg2tq6x7s4z2n9rgzp94ah" },
+      { "type": "sent", "address": "utest1ht8rwfa5jrac5j3yth40n64wlfhm45xnyxhnfgtxv2a6cz2yd3k0cpsupj83qael3zl3l5y3e5n2hzs9d67sc" }
     ],
     "expected_eligible_uas": [
-      "utest1externalrecipient111111111111111111111111111",
-      "u1mainnetexternal55555555555555555555555555555555"
+      "utest1ht8rwfa5jrac5j3yth40n64wlfhm45xnyxhnfgtxv2a6cz2yd3k0cpsupj83qael3zl3l5y3e5n2hzs9d67sc",
+      "u14lms6q2sg984hhng068lqesatnak86mlg297x0qkqsvkqgk2m7dyj5x2grlku3adg2tq6x7s4z2n9rgzp94ah"
     ]
   }
 }

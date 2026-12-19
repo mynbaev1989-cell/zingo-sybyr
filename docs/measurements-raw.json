@@ -1,0 +1,90 @@
+{
+  "generatedAt": "2026-12-19T10:32:52.742Z",
+  "runs": 5,
+  "nymBootMs": 6058,
+  "clearnetCallsObserved": 0,
+  "operations": {
+    "mainnetResolve": {
+      "label": "Mainnet ZNS Resolve (`zechariah`, fresh Nym exit)",
+      "okRuns": 5,
+      "metrics": {
+        "min": 1937,
+        "median": 2602,
+        "p95": 3762,
+        "max": 3762,
+        "runs": [
+          2773,
+          3762,
+          1937,
+          2427,
+          2602
+        ]
+      },
+      "extra": "endpoint=https://main.zcashnames.com"
+    },
+    "testnetResolve": {
+      "label": "Testnet ZNS Resolve (`almatymeetup`, fresh Nym exit)",
+      "okRuns": 5,
+      "metrics": {
+        "min": 2146,
+        "median": 2329,
+        "p95": 4841,
+        "max": 4841,
+        "runs": [
+          2186,
+          2329,
+          4557,
+          4841,
+          2146
+        ]
+      },
+      "extra": "route=nym"
+    },
+    "testnetDoctorProbe": {
+      "label": "Testnet ZNS Doctor Probe (`status`, fresh Nym exit)",
+      "okRuns": 5,
+      "metrics": {
+        "min": 2335,
+        "median": 3462,
+        "p95": 12376,
+        "max": 12376,
+        "runs": [
+          3462,
+          2335,
+          2367,
+          3590,
+          12376
+        ]
+      },
+      "extra": "height=4762090"
+    },
+    "mainnetProfileAndAvatar": {
+      "label": "Zcash.me Profile + Avatar OVER NYM (`zechariah`)",
+      "okRuns": 4,
+      "metrics": {
+        "min": 1735,
+        "median": 3127,
+        "p95": 7113,
+        "max": 7113,
+        "runs": [
+          3127,
+          1735,
+          7113,
+          2555
+        ]
+      },
+      "extra": "verdict=verified-match · avatar=PNG/JPEG/WebP over Nym"
+    },
+    "ramCacheHit": {
+      "okRuns": 5,
+      "samplesMs": [
+        0.048,
+        0.011,
+        0.007,
+        0.006,
+        0.011
+      ],
+      "route": "cache"
+    }
+  }
+}

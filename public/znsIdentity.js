@@ -62,9 +62,10 @@ class ZnsError extends Error {
 }
 
 // Rust SenderExposed (mixnet off), Offline (wallet not online) and "no wallet
-// open" all mean: no Nym route.
+// open" all mean: no Nym route. Narrow match ensures allowlist errors mentioning
+// "mixnet_post" are never misclassified as mixnet-unavailable.
 function isMixnetUnavailable(error) {
-  return /SenderExposed|Offline: no network access|LightclientNotInitialized|not initiali[sz]ed|mixnet/i.test(
+  return /SenderExposed|Offline: no network access|LightclientNotInitialized|not initiali[sz]ed|mixnet(?: is)? (?:off|unavailable|not ready|stopped|died)|no mixnet/i.test(
     String(error && error.message),
   );
 }
@@ -252,9 +253,10 @@ function createZnsIdentity(deps) {
 
   // Mainnet failover: try each endpoint in order on a network error. A missing
   // mixnet is the same for every endpoint, so it stops the loop at once.
-  async function rpc(chain, method, params, opts) {
+  async function rpc(chain, method, params, opts, builtInOnly = false) {
     let lastError = new ZnsError("network");
-    for (const endpoint of endpointsFor(chain)) {
+    const list = builtInOnly ? ENDPOINTS[chain] : endpointsFor(chain);
+    for (const endpoint of list) {
       try {
         const out = await postJson(endpoint, { jsonrpc: "2.0", id: 1, method, params }, opts);
         return { ...out, endpoint };
@@ -423,7 +425,8 @@ function createZnsIdentity(deps) {
     const memo = `ZNS:claim:${term}:${name}:${address}`;
     if (Buffer.byteLength(memo, "utf8") > MEMO_MAX_BYTES) return { ok: false, reason: "memo-too-long" };
     try {
-      const status = await rpc(c, "status", {}, opts);
+      // Казначейский адрес берём только у встроенных эндпоинтов, чтобы свой resolver не смог подменить получателя.
+      const status = await rpc(c, "status", {}, opts, true);
       const treasury = status.result && status.result.treasury_address;
       // Always the live treasury, never the SDK's hard-coded registryAddress.
       if (typeof treasury !== "string" || !UA_RE[c].test(treasury)) return { ok: false, reason: "network" };

@@ -74,4 +74,32 @@ describe("ZnsProfileCard", () => {
     expect(await screen.findByText(/numeric suffix; its name differs from julian\.zcash/i)).toBeInTheDocument();
     expect(screen.getByText("julian-1782.zcash")).toBeInTheDocument();
   });
+
+  it("warns on mixed-script homoglyphs in displayName without flagging pure Cyrillic names", async () => {
+    jest.spyOn(zns, "lookupZcashMeProfile").mockResolvedValueOnce({
+      ok: true,
+      profile: { ...baseProfile, displayName: "Z\u0435chariah" },
+      addressMismatch: false,
+      verdict: "verified-match",
+      route: "nym",
+      rttMs: 11,
+    });
+    const first = render(
+      <ZnsProfileCard name="zechariah.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />,
+    );
+    expect(await screen.findByText(/mixed-script or invisible characters/i)).toBeInTheDocument();
+    first.unmount();
+
+    jest.spyOn(zns, "lookupZcashMeProfile").mockResolvedValueOnce({
+      ok: true,
+      profile: { ...baseProfile, displayName: "Ерасыл" },
+      addressMismatch: false,
+      verdict: "verified-match",
+      route: "nym",
+      rttMs: 11,
+    });
+    render(<ZnsProfileCard name="erasyl.zcash" chain={ServerChainNameEnum.mainChainName} znsAddress="u1alice" />);
+    expect(await screen.findByText("Ерасыл")).toBeInTheDocument();
+    expect(screen.queryByText(/mixed-script or invisible characters/i)).not.toBeInTheDocument();
+  });
 });

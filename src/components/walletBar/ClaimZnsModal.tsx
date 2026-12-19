@@ -90,6 +90,13 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
     if (!valid || busy) return;
     // Все поля прошли ASCII-фильтр, поэтому длина совпадает с числом байт UTF-8.
     if (memo.length > 512) return setError("The claim memo exceeds 512 bytes. Choose a shorter address or name.");
+    // Защита от повторной оплаты после перезапуска, пока прошлая отправка с тем же мемо ещё не подтверждена.
+    const inFlightClaim = valueTransfers.some(
+      (v) => v.type === "sent" && v.status !== "confirmed" && v.status !== "failed" && v.memos?.includes(memo),
+    );
+    if (inFlightClaim) {
+      return setError("A pending claim payment with this memo is already in flight. Check History before paying again.");
+    }
     setBusy(true);
     setError("");
     try {

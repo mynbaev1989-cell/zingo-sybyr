@@ -58,7 +58,9 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
       ? "var(--fg-danger)"
       : lookup.kind === "found" && lookup.route === "nym"
         ? "var(--fg-nym)"
-        : "var(--fg-muted)";
+        : lookup.kind === "found" && lookup.route === "clearnet"
+          ? "var(--fg-warning)"
+          : "var(--fg-muted)";
   const body = (
     <>
       <div style={{ fontWeight: 600, color: "var(--fg-default)" }}>{lookup.name}</div>

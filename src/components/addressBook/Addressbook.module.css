@@ -69,7 +69,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-8);
+  overflow-wrap: anywhere;
 }
 
 .name {
@@ -78,10 +79,11 @@
 }
 
 .address {
-  margin-top: 2px;
+  margin-top: var(--space-4);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--fg-muted);
+  overflow-wrap: anywhere;
 }
 
 .disabled {

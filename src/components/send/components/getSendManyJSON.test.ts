@@ -89,6 +89,12 @@ describe("transaction with short memo", () => {
     expect(tx.memo).toBe("sybyr:alice");
   });
 
+  it("never prepends a Reply-To tag onto protocol ZNS: memos", () => {
+    const claimMemo = "ZNS:claim:1y:zingosybyr:utest1mine";
+    const [tx] = getSendManyJSON(makePageState({ memo: claimMemo }), "sybyr:alice");
+    expect(tx.memo).toBe(claimMemo);
+  });
+
   it("handles memo at exactly 512 bytes without splitting", () => {
     const memo = "a".repeat(512);
     const result = getSendManyJSON(makePageState({ memo }));

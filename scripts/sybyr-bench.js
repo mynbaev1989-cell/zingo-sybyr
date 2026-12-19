@@ -290,7 +290,45 @@ async function runNymBench() {
       };
     });
 
-    const cacheHit = await znsShared.resolve("zechariah", "main");
+    const cacheSamples = [];
+    let cacheOk = 0;
+    let lastCacheRoute = "";
+    for (let i = 0; i < RUNS; i += 1) {
+      const t0 = performance.now();
+      const hit = await znsShared.resolve("zechariah", "main");
+      const elapsed = Number((performance.now() - t0).toFixed(3));
+      if (hit.ok && hit.route === "cache") {
+        cacheOk += 1;
+        lastCacheRoute = hit.route;
+        cacheSamples.push(elapsed);
+      }
+    }
+    const cacheSorted = [...cacheSamples].sort((a, b) => a - b);
+    const cacheMin = cacheSorted.length ? cacheSorted[0].toFixed(3) : "—";
+    const cacheMed = cacheSorted.length ? cacheSorted[Math.floor(cacheSorted.length / 2)].toFixed(3) : "—";
+    const cacheMax = cacheSorted.length ? cacheSorted[cacheSorted.length - 1].toFixed(3) : "—";
+
+    const rawOutPath = path.join(ROOT, "docs", "measurements-raw.json");
+    const rawReport = {
+      generatedAt: new Date().toISOString(),
+      runs: RUNS,
+      nymBootMs: bootMs,
+      clearnetCallsObserved: clearnetCalls,
+      operations: {
+        mainnetResolve: mMainResolve,
+        testnetResolve: mTestResolve,
+        testnetDoctorProbe: mDoctor,
+        mainnetProfileAndAvatar: mProfile,
+        ramCacheHit: {
+          okRuns: cacheOk,
+          samplesMs: cacheSamples,
+          route: lastCacheRoute,
+        },
+      },
+    };
+    fs.writeFileSync(rawOutPath, JSON.stringify(rawReport, null, 2) + "\n", "utf8");
+    console.log(`[sybyr-bench --nym] Wrote raw samples to ${rawOutPath}`);
+
     const fmtNymRow = (m) =>
       m.metrics
         ? `| ${m.label} | ${m.okRuns}/${RUNS} | ${m.metrics.min} ms | **${m.metrics.median} ms** | ${m.metrics.max} ms | ${m.extra} |`
@@ -298,21 +336,21 @@ async function runNymBench() {
 
     const nymSection = `## 2. In-Process Nym 4.0 Fresh-Exit vs RAM Cache (\`N = ${RUNS}\`)
 
-Measured automatically via \`node scripts/sybyr-bench.js --nym\` on **${new Date().toISOString()}** (in-process Nym 4.0 boot: **${bootMs} ms**, \`clearnetCalls = ${clearnetCalls}\`, fresh Nym exit per uncached call):
+Measured automatically via \`node scripts/sybyr-bench.js --nym\` on **${rawReport.generatedAt}** (in-process Nym 4.0 boot: **${bootMs} ms**, \`clearnetCallsObserved = ${clearnetCalls}\`, fresh Nym exit per uncached call; raw per-run samples saved to [\`docs/measurements-raw.json\`](measurements-raw.json)):
 
 | Operation (Over In-Process Nym 4.0) | Success | Min | Median | Max | Verified Result |
 |---|---:|---:|---:|---:|---|
 ${[mMainResolve, mTestResolve, mDoctor, mProfile].map(fmtNymRow).join("\n")}
-| RAM Cache Hit (\`zechariah\`, repeat lookup) | 5/5 | 0 ms | **0 ms** | 0 ms | \`route=${cacheHit.route}\` · 0 network calls |
+| RAM Cache Hit (\`zechariah\`, ${RUNS} timed repeat lookups) | ${cacheOk}/${RUNS} | ${cacheMin} ms | **${cacheMed} ms** | ${cacheMax} ms | \`route=${lastCacheRoute}\` · 0 network calls |
 
-## 3. Empirical Zero-Clearnet Audit (SES \`forbiddenFetch\` + Electron Main)
+## 3. Instrumentation Scope & Verification Commands
 
-| Check | Tool | Expected | Verified Result |
-|---|---|---|---|
-| Live Nym 4.0 E2E (6 operations + live avatar over Nym) under SES lockdown | \`node scripts/sybyr-e2e.js --live\` | \`0\` clearnet calls | **PASS (\`0\` clearnet calls)** |
-| N=5 Nym 4.0 benchmark suite with throwing \`clearnetFetch\` spy | \`node scripts/sybyr-bench.js --nym\` | \`0\` clearnet calls | **PASS (\`${clearnetCalls}\` clearnet calls)** |
-| Main-only Nym methods absent from \`public/preload.js\` | \`yarn sybyr:verify\` | \`0\` exposed raw proxy methods | **PASS** |
-| Zero LavaMoat policy drift | \`LAVAMOAT_GENERATE_POLICY=1 yarn script:build\` | \`0\` lines changed | **PASS (0-diff)** |
+* **Observed in this benchmark run:** \`clearnetCallsObserved = ${clearnetCalls}\` across all ${RUNS}-run Nym 4.0 benchmarks (throwing \`clearnetFetch\` spy attached).
+* **Instrumentation boundary:** During the tested ZNS workflows, our JavaScript instrumentation observed \`0\` calls to \`globalThis.fetch\` and the injected clearnet transport; inside Rust, \`zl-netutils::NetworkAccess\` refuses all \`GET\`/\`POST\` requests with \`HttpGetError::SenderExposed\` when Nym is off (verified by \`uplink::tests::mixnet_off_refuses_every_get_and_post\`). Independent OS-level packet capture remains external verification.
+* **Reproducible verification commands (run directly rather than reading static status text):**
+  * \`yarn sybyr:verify\` — vector SHA-256 + production conformance, preload boundary, zero renderer \`fetch()\`, LavaMoat 0-diff, \`eslint:main\`, 28 Electron main security tests, and 31 Jest suites.
+  * \`node scripts/sybyr-e2e.js --live\` — live Nym 4.0 E2E (requires active SES \`lockdown\` and Track 1 native exports).
+  * \`LAVAMOAT_GENERATE_POLICY=1 node scripts/build.js && git diff --exit-code lavamoat/webpack/policy.json\` — production LavaMoat 0-diff build check.
 `;
 
     let existing = fs.existsSync(OUT_MD) ? fs.readFileSync(OUT_MD, "utf8") : "";

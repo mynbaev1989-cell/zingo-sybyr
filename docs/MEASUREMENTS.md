@@ -25,21 +25,21 @@ These direct HTTPS measurements establish upstream endpoint latency, sync height
 
 ## 2. In-Process Nym 4.0 Fresh-Exit vs RAM Cache (`N = 5`)
 
-Measured automatically via `node scripts/sybyr-bench.js --nym` on **2026-12-19T09:34:03.822Z** (in-process Nym 4.0 boot: **3026 ms**, `clearnetCalls = 0`, fresh Nym exit per uncached call):
+Measured automatically via `node scripts/sybyr-bench.js --nym` on **2026-12-19T10:32:52.742Z** (in-process Nym 4.0 boot: **6058 ms**, `clearnetCallsObserved = 0`, fresh Nym exit per uncached call; raw per-run samples saved to [`docs/measurements-raw.json`](measurements-raw.json)):
 
 | Operation (Over In-Process Nym 4.0) | Success | Min | Median | Max | Verified Result |
 |---|---:|---:|---:|---:|---|
-| Mainnet ZNS Resolve (`zechariah`, fresh Nym exit) | 5/5 | 2040 ms | **2581 ms** | 7025 ms | endpoint=https://main.zcashnames.com |
-| Testnet ZNS Resolve (`almatymeetup`, fresh Nym exit) | 5/5 | 1755 ms | **2191 ms** | 12605 ms | route=nym |
-| Testnet ZNS Doctor Probe (`status`, fresh Nym exit) | 5/5 | 2063 ms | **2625 ms** | 4367 ms | height=4761939 |
-| Zcash.me Profile + Avatar OVER NYM (`zechariah`) | 4/5 | 2185 ms | **3672 ms** | 4174 ms | verdict=verified-match · avatar=PNG/JPEG/WebP over Nym |
-| RAM Cache Hit (`zechariah`, repeat lookup) | 5/5 | 0 ms | **0 ms** | 0 ms | `route=cache` · 0 network calls |
+| Mainnet ZNS Resolve (`zechariah`, fresh Nym exit) | 5/5 | 1937 ms | **2602 ms** | 3762 ms | endpoint=https://main.zcashnames.com |
+| Testnet ZNS Resolve (`almatymeetup`, fresh Nym exit) | 5/5 | 2146 ms | **2329 ms** | 4841 ms | route=nym |
+| Testnet ZNS Doctor Probe (`status`, fresh Nym exit) | 5/5 | 2335 ms | **3462 ms** | 12376 ms | height=4762090 |
+| Zcash.me Profile + Avatar OVER NYM (`zechariah`) | 4/5 | 1735 ms | **3127 ms** | 7113 ms | verdict=verified-match · avatar=PNG/JPEG/WebP over Nym |
+| RAM Cache Hit (`zechariah`, 5 timed repeat lookups) | 5/5 | 0.006 ms | **0.011 ms** | 0.048 ms | `route=cache` · 0 network calls |
 
-## 3. Empirical Zero-Clearnet Audit (SES `forbiddenFetch` + Electron Main)
+## 3. Instrumentation Scope & Verification Commands
 
-| Check | Tool | Expected | Verified Result |
-|---|---|---|---|
-| Live Nym 4.0 E2E (6 operations + live avatar over Nym) under SES lockdown | `node scripts/sybyr-e2e.js --live` | `0` clearnet calls | **PASS (`0` clearnet calls)** |
-| N=5 Nym 4.0 benchmark suite with throwing `clearnetFetch` spy | `node scripts/sybyr-bench.js --nym` | `0` clearnet calls | **PASS (`0` clearnet calls)** |
-| Main-only Nym methods absent from `public/preload.js` | `yarn sybyr:verify` | `0` exposed raw proxy methods | **PASS** |
-| Zero LavaMoat policy drift | `LAVAMOAT_GENERATE_POLICY=1 yarn script:build` | `0` lines changed | **PASS (0-diff)** |
+* **Observed in this benchmark run:** `clearnetCallsObserved = 0` across all 5-run Nym 4.0 benchmarks (throwing `clearnetFetch` spy attached).
+* **Instrumentation boundary:** During the tested ZNS workflows, our JavaScript instrumentation observed `0` calls to `globalThis.fetch` and the injected clearnet transport; inside Rust, `zl-netutils::NetworkAccess` refuses all `GET`/`POST` requests with `HttpGetError::SenderExposed` when Nym is off (verified by `uplink::tests::mixnet_off_refuses_every_get_and_post`). Independent OS-level packet capture remains external verification.
+* **Reproducible verification commands (run directly rather than reading static status text):**
+  * `yarn sybyr:verify` — vector SHA-256 + production conformance, preload boundary, zero renderer `fetch()`, LavaMoat 0-diff, `eslint:main`, 28 Electron main security tests, and 31 Jest suites.
+  * `node scripts/sybyr-e2e.js --live` — live Nym 4.0 E2E (requires active SES `lockdown` and Track 1 native exports).
+  * `LAVAMOAT_GENERATE_POLICY=1 node scripts/build.js && git diff --exit-code lavamoat/webpack/policy.json` — production LavaMoat 0-diff build check.

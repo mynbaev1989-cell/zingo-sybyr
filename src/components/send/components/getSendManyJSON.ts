@@ -10,7 +10,9 @@ import SendManyJsonType from "./SendManyJSONType";
 export function recipientsToSendManyJSON(toaddrs: ToAddrClass[], replyToTag?: string): SendManyJsonType[] {
   return toaddrs.flatMap((to: ToAddrClass) => {
     const existingMemo: string = (to.memo || "") + (to.memoReplyTo || "");
-    const memo: string = replyToTag ? `${replyToTag}${existingMemo ? `\n${existingMemo}` : ""}` : existingMemo;
+    // Протокольные мемо ZNS:* нельзя изменять тегом Reply-To, иначе zns-mint не распознает регистрацию.
+    const shouldTag = Boolean(replyToTag) && !existingMemo.startsWith("ZNS:");
+    const memo: string = shouldTag ? `${replyToTag}${existingMemo ? `\n${existingMemo}` : ""}` : existingMemo;
     const amount: number = parseInt((to.amount * 10 ** 8).toFixed(0));
 
     if (memo === "") {
