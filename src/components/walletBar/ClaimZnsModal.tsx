@@ -10,6 +10,7 @@ import { AddressKindEnum, ToAddrClass, WalletType } from "../appstate";
 import { useSwapAddresses } from "../swap/useSwapAddresses";
 import AlertBanner from "../ui/AlertBanner";
 import Button from "../ui/Button";
+import { Checkbox } from "../ui/Choice";
 import { Modal } from "../ui/Modal";
 import Select from "../ui/Select";
 import TextField from "../ui/TextField";
@@ -247,10 +248,12 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
                 : "Waiting for a matching confirmed payment. Check Send or History before paying again."}
             </p>
             <p>Tracking ends when you switch wallets or close the app. Stopping does not cancel a payment.</p>
-            <label>
-              <input type="checkbox" checked={rename} disabled={busy} onChange={(e) => setRename(e.target.checked)} />{" "}
-              Use {alias} as my wallet name
-            </label>
+            <Checkbox
+              checked={rename}
+              disabled={busy}
+              onChange={(e) => setRename(e.target.checked)}
+              label={<>Use {alias} as my wallet name</>}
+            />
             {error && <AlertBanner tone="warning">{error}</AlertBanner>}
           </>
         )}
@@ -350,10 +353,13 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
               {quote.memo}
             </p>
           </details>
-          <label style={{ display: "flex", alignItems: "center", gap: "8px", margin: "8px 0 4px", fontSize: "var(--text-sm)", overflowWrap: "anywhere", cursor: "pointer" }}>
-            <input type="checkbox" checked={rename} onChange={(e) => setRename(e.target.checked)} /> Use {name}.zcash as
-            my wallet name
-          </label>
+          <div style={{ margin: "8px 0 4px", overflowWrap: "anywhere" }}>
+            <Checkbox
+              checked={rename}
+              onChange={(e) => setRename(e.target.checked)}
+              label={<>Use {name}.zcash as my wallet name</>}
+            />
+          </div>
           <p style={{ margin: "4px 0 0", fontSize: "var(--text-xs)", color: "var(--fg-muted)" }}>
             Keep the amount and memo unchanged and leave Reply-To off. After confirmation, open the wallet menu and
             select Check registration to verify the name{rename && " and rename this wallet"}.
