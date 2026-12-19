@@ -6561,7 +6561,7 @@ dependencies = [
 [[package]]
 name = "pepper-sync"
 version = "0.8.0"
-source = "git+https://github.com/zingolabs/zingolib?rev=c50a0bdf1c393eca7a7b9431d723c273582206e2#c50a0bdf1c393eca7a7b9431d723c273582206e2"
+source = "git+https://github.com/mynbaev1989-cell/zingolib?rev=96cf8075bb110c2f44d59533f4b17581b6f6f8d8#96cf8075bb110c2f44d59533f4b17581b6f6f8d8"
 dependencies = [
  "bip32 0.6.0",
  "crossbeam-channel",
@@ -10799,7 +10799,7 @@ dependencies = [
 [[package]]
 name = "zingolib"
 version = "9.0.0"
-source = "git+https://github.com/zingolabs/zingolib?rev=c50a0bdf1c393eca7a7b9431d723c273582206e2#c50a0bdf1c393eca7a7b9431d723c273582206e2"
+source = "git+https://github.com/mynbaev1989-cell/zingolib?rev=96cf8075bb110c2f44d59533f4b17581b6f6f8d8#96cf8075bb110c2f44d59533f4b17581b6f6f8d8"
 dependencies = [
  "bech32",
  "bip0039",
@@ -10845,6 +10845,7 @@ dependencies = [
 name = "zingolib-native"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bip0039",
  "cc",
  "hex",
@@ -10907,7 +10908,7 @@ dependencies = [
 [[package]]
 name = "zl-common"
 version = "0.1.0"
-source = "git+https://github.com/zingolabs/zingolib?rev=c50a0bdf1c393eca7a7b9431d723c273582206e2#c50a0bdf1c393eca7a7b9431d723c273582206e2"
+source = "git+https://github.com/mynbaev1989-cell/zingolib?rev=96cf8075bb110c2f44d59533f4b17581b6f6f8d8#96cf8075bb110c2f44d59533f4b17581b6f6f8d8"
 dependencies = [
  "bip0039",
  "bip32 0.6.0",
@@ -10936,7 +10937,7 @@ dependencies = [
 [[package]]
 name = "zl-file-format"
 version = "0.1.0"
-source = "git+https://github.com/zingolabs/zingolib?rev=c50a0bdf1c393eca7a7b9431d723c273582206e2#c50a0bdf1c393eca7a7b9431d723c273582206e2"
+source = "git+https://github.com/mynbaev1989-cell/zingolib?rev=96cf8075bb110c2f44d59533f4b17581b6f6f8d8#96cf8075bb110c2f44d59533f4b17581b6f6f8d8"
 dependencies = [
  "append-only-vec",
  "bip0039",
@@ -10966,7 +10967,7 @@ dependencies = [
 [[package]]
 name = "zl-netutils"
 version = "8.0.0"
-source = "git+https://github.com/zingolabs/zingolib?rev=c50a0bdf1c393eca7a7b9431d723c273582206e2#c50a0bdf1c393eca7a7b9431d723c273582206e2"
+source = "git+https://github.com/mynbaev1989-cell/zingolib?rev=96cf8075bb110c2f44d59533f4b17581b6f6f8d8#96cf8075bb110c2f44d59533f4b17581b6f6f8d8"
 dependencies = [
  "async-trait",
  "hickory-resolver",

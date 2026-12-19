@@ -299,9 +299,9 @@ crate-type = ["cdylib"]
 # NymConfig, and the wallet publishes its indexer link and Nym client state on
 # a status channel. Sync goes straight to the indexer, sends and the USD price
 # go over Nym, and with Nym off sends go direct and the price is refused.
-zingolib ={ git = "https://github.com/zingolabs/zingolib", rev = "c50a0bdf1c393eca7a7b9431d723c273582206e2", features = ["nym", "perspective"] }
-pepper-sync = { git = "https://github.com/zingolabs/zingolib", rev = "c50a0bdf1c393eca7a7b9431d723c273582206e2" }
-zl-netutils = { git = "https://github.com/zingolabs/zingolib", rev = "c50a0bdf1c393eca7a7b9431d723c273582206e2" }
+zingolib ={ git = "https://github.com/mynbaev1989-cell/zingolib", rev = "96cf8075bb110c2f44d59533f4b17581b6f6f8d8", features = ["nym", "perspective"] }
+pepper-sync = { git = "https://github.com/mynbaev1989-cell/zingolib", rev = "96cf8075bb110c2f44d59533f4b17581b6f6f8d8" }
+zl-netutils = { git = "https://github.com/mynbaev1989-cell/zingolib", rev = "96cf8075bb110c2f44d59533f4b17581b6f6f8d8" }
 # The txid list zingolib's transmit_calculated takes; the version zingolib uses.
 nonempty = "0.11.0"
 
@@ -341,6 +341,7 @@ zip32 = "0.3.0"
 json = "0.12"
 serde_json = "1"
 hex = "0.4"
+base64 = "0.22"
 http = "1"
 tokio = "1"
 

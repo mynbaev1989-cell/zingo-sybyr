@@ -1,0 +1,564 @@
+"use strict";
+
+// Security tests for public/znsIdentity.js (Attacks A1, A2, A4, A5 in
+// docs/THREAT_MODEL.md). Plain node, no Electron, no native.node:
+//   node public/znsIdentity.test.js
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const {
+  CHANNELS,
+  createZnsIdentity,
+  registerZnsIpc,
+  sniffImageMime,
+  validateResolverUrl,
+  isAvatarHost,
+  claimUsd,
+  claimZats,
+} = require("./znsIdentity");
+
+const UA_MAIN = `u1${"q".repeat(60)}`;
+const UA_TEST = `utest1${"q".repeat(60)}`;
+const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), Buffer.alloc(32)]);
+const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+
+// Fake native bridge: records every call; `post` / `bytes` decide the answers.
+function fakeNative({ post, bytes, mixnetOff = false } = {}) {
+  const calls = [];
+  const exposed = () => Promise.reject(new Error("HttpGetError::SenderExposed"));
+  return {
+    calls,
+    mixnet_post: (url, body, ct, timeout) => {
+      calls.push({ fn: "mixnet_post", url, body: JSON.parse(body), ct, timeout });
+      if (mixnetOff) return exposed();
+      return Promise.resolve(JSON.stringify(post(url, JSON.parse(body))));
+    },
+    mixnet_fetch_bytes: (url, maxBytes, timeout) => {
+      calls.push({ fn: "mixnet_fetch_bytes", url, maxBytes, timeout });
+      if (mixnetOff) return exposed();
+      return Promise.resolve(JSON.stringify(bytes(url, maxBytes)));
+    },
+    set_zns_custom_host: (host) => {
+      calls.push({ fn: "set_zns_custom_host", host });
+    },
+  };
+}
+
+function rpcOk(result, rtt = 1200) {
+  return { status: 200, body: JSON.stringify({ jsonrpc: "2.0", id: 1, result }), rtt_ms: rtt };
+}
+
+function make(native, extra = {}) {
+  const clearnet = [];
+  const sleeps = [];
+  const zns = createZnsIdentity({
+    getNative: () => native,
+    clearnetFetch: (url, init) => {
+      clearnet.push({ url, init });
+      return Promise.resolve({
+        status: 200,
+        arrayBuffer: async () => Buffer.from(JSON.stringify({ result: { address: UA_MAIN, name: "alice" } })),
+      });
+    },
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    verifyProof: () => true,
+    ...extra,
+  });
+  return { zns, clearnet, sleeps };
+}
+
+const tests = [];
+const test = (name, fn) => tests.push({ name, fn });
+
+// ---------- A1: SSRF / open mixnet proxy ----------
+
+test("A1: preload never exposes the raw Nym bridge, and lists all ZNS channels", () => {
+  const src = fs.readFileSync(path.join(__dirname, "preload.js"), "utf8");
+  for (const sym of ["mixnet_post", "mixnet_fetch_bytes", "set_zns_custom_host"]) {
+    assert.ok(!src.includes(sym), `${sym} must not appear in preload.js`);
+  }
+  const allowed = src.slice(
+    src.indexOf("const ALLOWED_INVOKE"),
+    src.indexOf("]);", src.indexOf("const ALLOWED_INVOKE")),
+  );
+  for (const ch of CHANNELS) assert.ok(allowed.includes(`"${ch}"`), `${ch} missing from ALLOWED_INVOKE`);
+});
+
+test("A1: registerZnsIpc registers exactly the 7 contract channels", () => {
+  const seen = [];
+  registerZnsIpc({ handle: (ch) => seen.push(ch) }, {});
+  assert.deepStrictEqual(seen.sort(), CHANNELS.slice().sort());
+});
+
+test("A1: custom resolver URL rejects every SSRF vector", () => {
+  const bad = [
+    "http://zns.example.org",
+    "https://zns.example.org:8443",
+    "https://user:pass@zns.example.org",
+    "https://127.0.0.1",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://[::1]/",
+    "https://0x7f.1/",
+    "https://localhost/zns",
+    "https://a.localhost/zns",
+    "https://printer.local/zns",
+    "https://intranet/zns",
+    "https://zns.example.org/?x=1",
+    "https://zns.example.org/#f",
+    "javascript:alert(1)",
+    "",
+    42,
+  ];
+  for (const url of bad) assert.strictEqual(validateResolverUrl(url), null, `accepted ${url}`);
+  assert.ok(validateResolverUrl("https://zns.example.org/zns-mainnet"));
+  assert.ok(validateResolverUrl("https://zns.example.org:443/"));
+});
+
+test("A1: setResolverUrl refuses bad URLs without touching native", async () => {
+  const native = fakeNative();
+  const { zns } = make(native);
+  assert.deepStrictEqual(await zns.setResolverUrl("https://10.0.0.1/", "main"), { ok: false, reason: "invalid-url" });
+  assert.deepStrictEqual(await zns.setResolverUrl("https://ok.example.org", "moon"), {
+    ok: false,
+    reason: "unsupported-chain",
+  });
+  assert.strictEqual(native.calls.length, 0);
+});
+
+test("A1: custom resolver is registered in Rust and tried first, with failover", async () => {
+  const native = fakeNative({
+    post: (url) =>
+      url.startsWith("https://zns.example.org") ? { status: 502, body: "", rtt_ms: 1 } : rpcOk({ address: UA_MAIN }),
+  });
+  const stored = {};
+  const { zns } = make(native, { store: { get: (k) => stored[k], set: (k, v) => (stored[k] = v) } });
+  assert.deepStrictEqual(await zns.setResolverUrl("https://zns.example.org/zns/", "main"), {
+    ok: true,
+    customUrl: "https://zns.example.org/zns",
+  });
+  assert.deepStrictEqual(native.calls[0], { fn: "set_zns_custom_host", host: "zns.example.org" });
+  const cfg = zns.getResolverConfig("main");
+  assert.strictEqual(cfg.endpoints[0], "https://zns.example.org/zns");
+  const r = await zns.resolve("alice", "main");
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.endpoint, "https://main.zcashnames.com");
+  assert.deepStrictEqual(stored["zns.customResolver"], { url: "https://zns.example.org/zns", chain: "main" });
+  assert.deepStrictEqual(await zns.setResolverUrl(null, "main"), { ok: true, customUrl: null });
+  assert.strictEqual(zns.getResolverConfig("main").customUrl, null);
+});
+
+test("A1: only fixed endpoints are ever posted to; names are validated first", async () => {
+  const native = fakeNative({ post: () => rpcOk(null) });
+  const { zns } = make(native);
+  for (const name of ["Alice", "a.zcash", "../x", "a b", "", "a".repeat(64), null]) {
+    assert.strictEqual((await zns.resolve(name, "main")).reason, "invalid-name");
+  }
+  assert.strictEqual((await zns.resolve("a".repeat(63), "main")).reason, "not-found"); // contract {1,63}
+  assert.strictEqual((await zns.resolve("alice", "regtest")).reason, "unsupported-chain");
+  for (const c of native.calls) {
+    assert.ok(["https://main.zcashnames.com", "https://light.zcash.me/zns-mainnet"].includes(c.url), c.url);
+  }
+});
+
+test("A1: mainnet failover main.zcashnames.com -> light.zcash.me/zns-mainnet", async () => {
+  const native = fakeNative({
+    post: (url) =>
+      url === "https://main.zcashnames.com"
+        ? { status: 503, body: "", rtt_ms: 5 }
+        : rpcOk({ address: UA_MAIN, txid: "ab", height: 7 }),
+  });
+  const { zns } = make(native);
+  const r = await zns.resolve("alice", "main");
+  assert.deepStrictEqual(
+    native.calls.map((c) => c.url),
+    ["https://main.zcashnames.com", "https://light.zcash.me/zns-mainnet"],
+  );
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.route, "nym");
+  assert.strictEqual(r.endpoint, "https://light.zcash.me/zns-mainnet");
+  assert.strictEqual(r.txid, "ab");
+  assert.strictEqual(r.height, 7);
+  // Second call within 5 min comes from RAM with no request.
+  const cached = await zns.resolve("alice", "main");
+  assert.strictEqual(cached.route, "cache");
+  assert.strictEqual(native.calls.length, 2);
+});
+
+test("A1: avatar host allowlist rejects suffix spoofing", () => {
+  assert.ok(isAvatarHost("zcash.me"));
+  assert.ok(isAvatarHost("cdn.zcash.me"));
+  assert.ok(isAvatarHost("abc.supabase.co"));
+  for (const h of ["evil.com", "zcash.me.evil.com", "supabase.co.evil.com", "evilzcash.me", "supabase.co"]) {
+    assert.ok(!isAvatarHost(h), h);
+  }
+});
+
+// ---------- A2: silent clearnet downgrade ----------
+
+test("A2: every channel fails closed when Nym is off, with zero clearnet calls", async () => {
+  const native = fakeNative({ mixnetOff: true });
+  const { zns, clearnet } = make(native);
+  assert.deepStrictEqual(await zns.resolve("alice", "main"), { ok: false, reason: "mixnet-unavailable", route: "nym" });
+  assert.deepStrictEqual(await zns.reverse([UA_TEST], "test"), { ok: false, reason: "mixnet-unavailable" });
+  assert.deepStrictEqual(await zns.profile("alice", "main"), { ok: false, reason: "mixnet-unavailable", route: "nym" });
+  assert.deepStrictEqual(await zns.claimInfo("alice", "1y", UA_TEST, "test"), {
+    ok: false,
+    reason: "mixnet-unavailable",
+  });
+  const probe = await zns.doctorProbe("test");
+  assert.strictEqual(probe.ok, false);
+  assert.strictEqual(probe.error, "mixnet-unavailable");
+  // allowClearnet must be exactly true; truthy look-alikes do not count.
+  for (const opts of [{ allowClearnet: "true" }, { allowClearnet: 1 }, {}]) {
+    assert.strictEqual((await zns.resolve("bob", "main", opts)).reason, "mixnet-unavailable");
+  }
+  // Failover does not help without a mixnet: one attempt, then stop.
+  assert.strictEqual(native.calls.filter((c) => c.fn === "mixnet_post" && c.body.params.query === "alice").length, 1);
+  assert.strictEqual(clearnet.length, 0);
+});
+
+test("A2: a native addon without the bridge fails closed", async () => {
+  const { zns, clearnet } = make({});
+  assert.strictEqual((await zns.resolve("alice", "main")).reason, "mixnet-unavailable");
+  const none = make(null);
+  assert.strictEqual((await none.zns.profile("alice", "main")).reason, "mixnet-unavailable");
+  assert.strictEqual(clearnet.length + none.clearnet.length, 0);
+});
+
+test("A2: every native no-route error is treated as mixnet-unavailable", async () => {
+  const messages = [
+    "Error: read: SenderExposed: nym is off",
+    "Error: read: Offline: no network access",
+    "Error: Lightclient is not initialized",
+  ];
+  for (const msg of messages) {
+    const native = { mixnet_post: () => Promise.reject(new Error(msg)) };
+    const { zns, clearnet } = make(native);
+    assert.strictEqual((await zns.resolve("alice", "main")).reason, "mixnet-unavailable", msg);
+    assert.strictEqual(clearnet.length, 0);
+  }
+  for (const msg of ["Error: read: UrlRejected: host", "Error: read: Deadline: 15s", "Error: read: Fetch: reset"]) {
+    const native = { mixnet_post: () => Promise.reject(new Error(msg)) };
+    assert.strictEqual((await make(native).zns.resolve("alice", "main")).reason, "network", msg);
+  }
+});
+
+test("A2: explicit allowClearnet: true uses clearnet, says so, and is not cached", async () => {
+  const native = fakeNative({ mixnetOff: true });
+  const { zns, clearnet } = make(native);
+  const r = await zns.resolve("alice", "main", { allowClearnet: true });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.route, "clearnet");
+  assert.strictEqual(clearnet.length, 1);
+  assert.strictEqual(clearnet[0].init.redirect, "error");
+  assert.strictEqual(clearnet[0].url, "https://main.zcashnames.com");
+  const again = await zns.resolve("alice", "main");
+  assert.strictEqual(again.reason, "mixnet-unavailable");
+});
+
+test("A2: a network error is not reported as a mixnet outage", async () => {
+  const native = fakeNative({ post: () => ({ status: 500, body: "", rtt_ms: 1 }) });
+  const { zns } = make(native);
+  assert.strictEqual((await zns.resolve("alice", "main")).reason, "network");
+});
+
+// ---------- A4: malicious avatar ----------
+
+test("A4: magic bytes accept PNG/JPEG/WebP only", () => {
+  const hex = (h) => Buffer.concat([Buffer.from(h, "hex"), Buffer.alloc(16)]);
+  assert.strictEqual(sniffImageMime(hex("89504e470d0a1a0a0000000d49484452")), "image/png");
+  assert.strictEqual(sniffImageMime(hex("ffd8ffe000104a4649460001")), "image/jpeg");
+  assert.strictEqual(sniffImageMime(hex("52494646240000005745425056503820")), "image/webp");
+  assert.strictEqual(sniffImageMime(hex("3c73766720786d6c6e733d22")), null); // <svg
+  assert.strictEqual(sniffImageMime(hex("3c21444f43545950452068746d6c3e")), null); // <!DOCTYPE html>
+  assert.strictEqual(sniffImageMime(hex("47494638396101000100")), null); // GIF
+  assert.strictEqual(sniffImageMime(hex("52494646240000004156492020")), null); // RIFF AVI
+  assert.strictEqual(sniffImageMime(Buffer.from("89504e47", "hex")), null); // truncated
+});
+
+function profileNative(
+  avatar,
+  imageUrl = "https://abc.supabase.co/storage/v1/object/public/avatars/a.png",
+  extra = {},
+) {
+  return fakeNative({
+    bytes: (url) => {
+      if (url.startsWith("https://zcash.me/api/lookup/")) {
+        return {
+          status: 200,
+          content_type: "application/json",
+          rtt_ms: 900,
+          body_base64: Buffer.from(
+            JSON.stringify({
+              username: "zechariah",
+              display_name: "Zechariah",
+              address: UA_MAIN,
+              address_verified: true,
+              zns_active: true,
+              bio: "hi",
+              location: null,
+              profile_image_url: imageUrl,
+              links: [
+                { platform: "x", label: "", url: "https://x.com/z" },
+                { platform: "evil", label: "click", url: "javascript:alert(1)" },
+                { platform: "plain", label: "", url: "http://example.com" },
+              ],
+              ...extra,
+            }),
+          ).toString("base64"),
+        };
+      }
+      return avatar(url);
+    },
+  });
+}
+
+test("A4: valid PNG avatar becomes a data URI fetched over Nym", async () => {
+  const native = profileNative(() => ({
+    status: 200,
+    content_type: "text/html",
+    body_base64: PNG.toString("base64"),
+    rtt_ms: 1,
+  }));
+  const { zns } = make(native);
+  const r = await zns.profile("zechariah", "main", { znsAddress: UA_MAIN });
+  assert.strictEqual(r.ok, true);
+  assert.ok(r.profile.avatarDataUri.startsWith("data:image/png;base64,"));
+  assert.strictEqual(r.verdict, "verified-match");
+  assert.strictEqual(r.route, "nym");
+  assert.deepStrictEqual(r.profile.links, [{ platform: "x", label: "", url: "https://x.com/z" }]);
+  const avatarCall = native.calls.find((c) => c.url.includes("supabase"));
+  assert.strictEqual(avatarCall.fn, "mixnet_fetch_bytes");
+  assert.strictEqual(avatarCall.maxBytes, 256 * 1024);
+});
+
+test("A4: SVG / HTML / oversize avatars are dropped, profile still returned", async () => {
+  const bodies = [
+    SVG,
+    Buffer.from("<!DOCTYPE html><script>x</script>"),
+    Buffer.concat([PNG, Buffer.alloc(256 * 1024)]),
+  ];
+  for (const body of bodies) {
+    const native = profileNative(() => ({
+      status: 200,
+      content_type: "image/png",
+      body_base64: body.toString("base64"),
+      rtt_ms: 1,
+    }));
+    const { zns } = make(native);
+    const r = await zns.profile("zechariah", "main");
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.profile.avatarDataUri, null);
+  }
+});
+
+test("A4: avatar redirects (3xx) and off-allowlist hosts are never followed", async () => {
+  const redirect = profileNative(() => ({ status: 302, content_type: null, body_base64: "", rtt_ms: 1 }));
+  assert.strictEqual((await make(redirect).zns.profile("zechariah", "main")).profile.avatarDataUri, null);
+  for (const bad of [
+    "https://tracker.evil.com/p.png",
+    "http://abc.supabase.co/a.png",
+    "https://abc.supabase.co:8443/a.png",
+    "https://u@abc.supabase.co/a.png",
+    "https://10.0.0.1/a.png",
+    "data:image/svg+xml;base64,PHN2Zz4=",
+  ]) {
+    const native = profileNative(() => {
+      throw new Error("must not fetch");
+    }, bad);
+    const r = await make(native).zns.profile("zechariah", "main");
+    assert.strictEqual(r.profile.avatarDataUri, null, bad);
+    assert.strictEqual(native.calls.length, 1, `fetched avatar for ${bad}`);
+  }
+});
+
+test("A4: avatar is never fetched over clearnet, even with allowClearnet", async () => {
+  const native = fakeNative({ mixnetOff: true });
+  const clearnet = [];
+  const zns = createZnsIdentity({
+    getNative: () => native,
+    sleep: async () => {},
+    clearnetFetch: async (url, init) => {
+      clearnet.push(url);
+      assert.strictEqual(init.redirect, "error");
+      return {
+        status: 200,
+        arrayBuffer: async () =>
+          Buffer.from(
+            JSON.stringify({ username: "zechariah", address: UA_MAIN, profile_image_url: "https://zcash.me/a.png" }),
+          ),
+      };
+    },
+  });
+  const r = await zns.profile("zechariah", "main", { allowClearnet: true, znsAddress: UA_MAIN });
+  assert.strictEqual(r.route, "clearnet");
+  assert.strictEqual(r.verdict, "clearnet-warning");
+  assert.strictEqual(r.profile.avatarDataUri, null);
+  assert.deepStrictEqual(clearnet, ["https://zcash.me/api/lookup/zechariah"]);
+});
+
+test("A3-guard: zcash.me never overrides ZNS; suffixed clones are flagged", async () => {
+  const native = profileNative(() => ({ status: 404, body_base64: "", rtt_ms: 1 }));
+  const r = await make(native).zns.profile("zechariah", "main", { znsAddress: UA_TEST });
+  assert.strictEqual(r.addressMismatch, true);
+  assert.strictEqual(r.verdict, "address-mismatch");
+  const clone = profileNative(() => ({ status: 404, body_base64: "", rtt_ms: 1 }), undefined, {
+    username: "julian-1782",
+    address_verified: false,
+  });
+  const c = await make(clone).zns.profile("julian", "main", { znsAddress: UA_MAIN });
+  assert.strictEqual(c.profile.isSuffixedClone, true);
+  assert.strictEqual(c.verdict, "zns-only");
+  assert.strictEqual((await make(native).zns.profile("zechariah", "test")).reason, "mainnet-only");
+});
+
+// ---------- A5: traffic analysis ----------
+
+test("A5: reverse shuffles order, jitters 150-450 ms, drops t-addrs, caps at 20", async () => {
+  const native = fakeNative({ post: (_url, body) => rpcOk([{ name: "n", address: body.params.query }]) });
+  // Deterministic "random": always pick index 0 so Fisher-Yates rotates the list.
+  const picks = [];
+  const { zns, sleeps } = make(native, {
+    randomInt: (max) => {
+      picks.push(max);
+      return 0;
+    },
+  });
+  const CS = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"; // bech32 charset
+  const uas = Array.from({ length: 25 }, (_, i) => `utest1${"q".repeat(40)}${CS[i]}${CS[i]}`);
+  const input = ["tmTransparentAddr333333333333333333", "garbage", ...uas];
+  const r = await zns.reverse(input, "test");
+  assert.strictEqual(r.ok, true);
+  const queried = native.calls.map((c) => c.body.params.query);
+  assert.strictEqual(queried.length, 20);
+  assert.ok(queried.every((q) => q.startsWith("utest1")));
+  assert.notDeepStrictEqual(queried, uas.slice(0, 20), "query order must not follow input order");
+  assert.deepStrictEqual(queried.slice().sort(), uas.slice(0, 20).sort());
+  assert.strictEqual(sleeps.length, 20);
+  for (const ms of sleeps) assert.ok(ms >= 150 && ms <= 450, `jitter ${ms}`);
+  assert.ok(picks.includes(301), "jitter draws from 0..300 inclusive");
+  // Results keep only names whose address matches the query.
+  assert.deepStrictEqual(r.results[queried[0]].names, [{ name: "n" }]);
+  // RAM cache: the same batch again makes no request and no sleep.
+  const again = await zns.reverse(uas.slice(0, 20), "test");
+  assert.strictEqual(native.calls.length, 20);
+  assert.strictEqual(sleeps.length, 20);
+  assert.strictEqual(again.results[uas[0]].route, "cache");
+});
+
+test("A5: real randomness produces in-range jitter and a permutation", async () => {
+  const native = fakeNative({ post: () => rpcOk([]) });
+  const { zns, sleeps } = make(native, { randomInt: undefined });
+  const uas = ["a", "c", "d", "e", "f"].map((ch) => `utest1${ch.repeat(30)}`);
+  await zns.reverse(uas, "test");
+  assert.deepStrictEqual(native.calls.map((c) => c.body.params.query).sort(), uas.slice().sort());
+  for (const ms of sleeps) assert.ok(ms >= 150 && ms <= 450);
+});
+
+test("A5: getResolverConfig fires zero network calls", () => {
+  const native = fakeNative({ post: () => assert.fail("network call") });
+  const { zns } = make(native);
+  const cfg = zns.getResolverConfig("main");
+  assert.deepStrictEqual(cfg.endpoints, ["https://main.zcashnames.com", "https://light.zcash.me/zns-mainnet"]);
+  assert.strictEqual(native.calls.length, 0);
+});
+
+// ---------- claim quote & doctor ----------
+
+test("claimInfo: pricing vectors, +2% buffer, live treasury, memo limit", async () => {
+  assert.strictEqual(claimUsd("zingosybyr", "1y"), 18);
+  assert.strictEqual(claimUsd("zingosybyr", "forever"), 72);
+  assert.strictEqual(claimUsd("sybyr", "2y"), 376);
+  assert.strictEqual(claimZats(18, 643.62), 2852615);
+  assert.strictEqual(claimZats(72, 643.62), 11410460);
+  assert.strictEqual(claimZats(376, 500), 76704000);
+  assert.strictEqual(claimZats(18, undefined), null);
+
+  const treasury = `utest1${"t".repeat(60)}`;
+  const native = fakeNative({
+    post: (_u, body) =>
+      body.method === "status"
+        ? rpcOk({ synced_height: 4758876, treasury_address: treasury, viewing_key: "uviewtest1abc" })
+        : rpcOk(null),
+  });
+  const { zns } = make(native);
+  const q = await zns.claimInfo("zingosybyr", "1y", UA_TEST, "test", { zecUsdPrice: 643.62 });
+  assert.deepStrictEqual(q, {
+    ok: true,
+    name: "zingosybyr",
+    available: true,
+    treasuryAddress: treasury,
+    memo: `ZNS:claim:1y:zingosybyr:${UA_TEST}`,
+    term: "1y",
+    usdPrice: 18,
+    estimatedZats: 2852615,
+    route: "nym",
+  });
+  assert.strictEqual((await zns.claimInfo("Sybyr", "1y", UA_TEST, "test")).reason, "invalid-name");
+  assert.strictEqual((await zns.claimInfo("sybyr", "0y", UA_TEST, "test")).reason, "invalid-name");
+  assert.strictEqual((await zns.claimInfo("sybyr", "1y", UA_MAIN, "test")).reason, "invalid-address");
+  const longUa = `utest1${"q".repeat(444)}`;
+  assert.strictEqual((await zns.claimInfo("a".repeat(63), "1y", longUa, "test")).reason, "memo-too-long");
+  assert.strictEqual(zns.getResolverConfig("test").viewingKey, "uviewtest1abc");
+});
+
+test("claimInfo: a missing treasury_address is an error, never a fallback", async () => {
+  const native = fakeNative({ post: () => rpcOk({ synced_height: 1 }) });
+  assert.strictEqual((await make(native).zns.claimInfo("sybyr", "1y", UA_TEST, "test")).reason, "network");
+});
+
+test("doctorProbe: status over Nym reports height, endpoint and viewing key", async () => {
+  const native = fakeNative({ post: () => rpcOk({ synced_height: 3689818, viewing_key: "uview1x" }, 1500) });
+  const p = await make(native).zns.doctorProbe("main");
+  assert.deepStrictEqual(p, {
+    ok: true,
+    endpoint: "https://main.zcashnames.com",
+    status: 200,
+    rttMs: 1500,
+    syncedHeight: 3689818,
+    viewingKey: "uview1x",
+  });
+  assert.strictEqual(native.calls[0].body.method, "status");
+});
+
+test("resolve: proof is verified only when present and never throws", async () => {
+  let verified = 0;
+  const withProof = fakeNative({ post: () => rpcOk({ address: UA_MAIN, proof: { index: 0, path: [], root: "00" } }) });
+  const r1 = await make(withProof, {
+    verifyProof: () => {
+      verified += 1;
+      return false;
+    },
+  }).zns.resolve("alice", "main");
+  assert.strictEqual(r1.proofVerified, false);
+  const noProof = fakeNative({ post: () => rpcOk({ address: UA_MAIN }) });
+  const r2 = await make(noProof, { verifyProof: () => assert.fail("no proof to verify") }).zns.resolve("alice", "main");
+  assert.strictEqual(r2.proofVerified, undefined);
+  const throwing = fakeNative({ post: () => rpcOk({ address: UA_MAIN, proof: {} }) });
+  const r3 = await make(throwing, {
+    verifyProof: () => {
+      throw new Error("bad");
+    },
+  }).zns.resolve("alice", "main");
+  assert.strictEqual(r3.ok, true);
+  assert.strictEqual(r3.proofVerified, false);
+  assert.strictEqual(verified, 1);
+});
+
+(async () => {
+  let failed = 0;
+  for (const { name, fn } of tests) {
+    try {
+      await fn();
+      console.log(`ok   ${name}`);
+    } catch (e) {
+      failed += 1;
+      console.log(`FAIL ${name}\n     ${e && e.stack}`);
+    }
+  }
+  console.log(`\n${tests.length - failed}/${tests.length} passed`);
+  process.exit(failed ? 1 : 0);
+})();
