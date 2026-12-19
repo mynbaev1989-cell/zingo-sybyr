@@ -9,6 +9,7 @@ import Button from "../ui/Button";
 import { ContextApp } from "../../context/ContextAppState";
 import { addressNames } from "../addressBook/AddressbookImpl";
 import Utils from "../../utils/utils";
+import { lookupNames, matchesChain } from "../../utils/znsReverse";
 import { matchesAllWords } from "../../utils/textSearch";
 import { useI18n } from "../../i18n/i18n";
 import { useSwapAddresses } from "../swap/useSwapAddresses";
@@ -53,6 +54,34 @@ type ReceiveProps = {
   /** Writes the open wallet's own tag for an address; an empty label removes it. */
   tagOwnAddress?: (address: string, label: string) => void;
 };
+
+function OwnName({ address, chain }: { address: string; chain: string }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+  const check = async () => {
+    setBusy(true);
+    setResult("");
+    try {
+      const labels = await lookupNames([address], chain);
+      setResult(labels.get(address) ?? "No registered names found");
+    } catch {
+      setResult("Could not check this address via Nym");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <Button variant="secondary" size="small" onClick={check} busy={busy}>
+        Check my ZNS name
+      </Button>{" "}
+      <span role="status" style={{ color: "var(--fg-muted)", overflowWrap: "anywhere" }}>
+        {result || "Sends only the selected address to the resolver via Nym."}
+      </span>
+    </div>
+  );
+}
 
 const Receive: React.FC<ReceiveProps> = ({ tagOwnAddress }) => {
   const { t } = useI18n();
@@ -164,6 +193,9 @@ const Receive: React.FC<ReceiveProps> = ({ tagOwnAddress }) => {
       }
     >
       {!!fetchError?.error && <AlertBanner tone="danger">{`${fetchError.command}: ${fetchError.error}`}</AlertBanner>}
+      {tab === "unified" && open && currentWallet && matchesChain(open.address, currentWallet.chain_name) && (
+        <OwnName key={`${currentWallet.id}:${open.address}`} address={open.address} chain={currentWallet.chain_name} />
+      )}
       <div className={styles.layout}>
         <Card className={styles.listCard}>
           <Segmented
@@ -261,7 +293,7 @@ const Receive: React.FC<ReceiveProps> = ({ tagOwnAddress }) => {
           <Card className={styles.detailEmpty}>{t("receive.nothing")}</Card>
         )}
       </div>
-      {verifyOpen && <VerifyAddressModal onClose={() => setVerifyOpen(false)} />}
+      {verifyOpen && <VerifyAddressModal key={currentWallet?.id} onClose={() => setVerifyOpen(false)} />}
       {!!shownSwap && (
         <SwapDetailModal
           record={shownSwap}

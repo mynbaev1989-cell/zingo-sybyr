@@ -1,4 +1,9 @@
-import React, { useContext } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import routes from "../../../constants/routes.json";
+import { ZcashURITarget } from "../../../utils/uris";
+import { parseSybyrReplyTo, resolvePrivateName } from "../../../utils/znsReverse";
+import Button from "../../ui/Button";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import styles from "../Messages.module.css";
 import { ValueTransferClass, ValueTransferKindEnum } from "../../appstate";
@@ -18,21 +23,53 @@ type MessageCardProps = {
   vt: ValueTransferClass;
   /** The name the address is saved under, if it is. */
   contact?: string;
+  names?: string;
   onOpen: () => void;
   /** Received since Messages was last open: lit for a moment. */
   fresh?: boolean;
 };
 
 /** One memo in the feed; pressing it opens its transfer. */
-const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, onOpen, fresh = false }) => {
+const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, fresh = false }) => {
   const { t, language } = useI18n();
   const { hide } = useDiscreet();
-  const { info, fiat } = useContext(ContextApp);
+  const { info, fiat, currentWallet, readOnly, setSendTo } = useContext(ContextApp);
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const generation = useRef<symbol | null>(null);
   const memoCopy = useCopy(1500);
 
   const incoming: boolean = vt.type === ValueTransferKindEnum.received;
   const failed: boolean = transferState(vt) === "failed";
   const { memo, replyTo } = splitReplyTo(vt.memos);
+  const handle = incoming ? parseSybyrReplyTo(vt.memos?.[0] ?? "") : null;
+  useEffect(() => {
+    setBusy(false);
+    setError("");
+    return () => {
+      generation.current = null;
+    };
+  }, [handle, currentWallet?.id, currentWallet?.chain_name, readOnly]);
+
+  async function reply() {
+    if (busy || !handle || !currentWallet || readOnly) return;
+    const request = Symbol();
+    generation.current = request;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await resolvePrivateName(handle, currentWallet.chain_name);
+      if (request !== generation.current) return;
+      setSendTo(new ZcashURITarget(result.address));
+      navigate(routes.SEND);
+    } catch {
+      if (request === generation.current) setError("Could not verify the reply address via Nym");
+    } finally {
+      if (request === generation.current) setBusy(false);
+    }
+  }
+
   const who: string = incoming
     ? t("messages.received")
     : contact
@@ -75,7 +112,28 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, onOpen, fresh = 
         </span>
       </div>
 
-      <div className={styles.body}>{memo}</div>
+      {names && <div className={styles.reply}>{names}</div>}
+      {handle && (
+        <div className={styles.reply}>
+          <div style={{ color: "var(--fg-warning)" }}>Reply-To: {handle}.zcash · Unverified sender-supplied name</div>
+          <div>Lookup checks the destination only. Anyone can include this name.</div>
+          {!readOnly && currentWallet && (
+            <Button
+              variant="secondary"
+              size="small"
+              busy={busy}
+              onClick={(event) => {
+                event.stopPropagation();
+                reply();
+              }}
+            >
+              Verify / Reply
+            </Button>
+          )}
+          {error && <span role="alert">{error}</span>}
+        </div>
+      )}
+      <div className={styles.body}>{handle ? memo.replace(/^sybyr:[a-z0-9]{1,63}(?:\r?\n|$)/, "") : memo}</div>
       {!!replyTo && <div className={styles.reply}>{t("history.reply-to", { name: shorten(replyTo) })}</div>}
 
       <div className={styles.foot}>

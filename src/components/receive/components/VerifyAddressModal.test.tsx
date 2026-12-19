@@ -6,7 +6,7 @@ import VerifyAddressModal from "./VerifyAddressModal";
 jest.mock("../../../electronBridge");
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { native } = require("../../../electronBridge");
+const { native, ipcRenderer } = require("../../../electronBridge");
 
 const typeAndVerify = (value: string) => {
   fireEvent.change(screen.getByRole("textbox", { name: "Address" }), { target: { value } });
@@ -45,4 +45,33 @@ describe("VerifyAddressModal", () => {
     typeAndVerify("nonsense");
     expect(await screen.findByText("Error: read: not a Zcash address")).toBeInTheDocument();
   });
+});
+
+const showNameCheck = () =>
+  render(<VerifyAddressModal onClose={jest.fn()} />, {
+    contextOverrides: { currentWallet: { id: 1, chain_name: "test" } as never },
+  });
+
+it("checks a resolved name against the native wallet keys", async () => {
+  ipcRenderer.invoke
+    .mockReset()
+    .mockResolvedValueOnce({ chain: "test" })
+    .mockResolvedValueOnce({ ok: true, address: "utest1mine", route: "nym", rttMs: 1100 });
+  native.check_my_address.mockResolvedValue('{"is_wallet_address":true}');
+  showNameCheck();
+  expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+  typeAndVerify("alma.zcash");
+  expect(await screen.findByText(/^This address belongs to this wallet/)).toBeInTheDocument();
+  expect(ipcRenderer.invoke).toHaveBeenLastCalledWith("zns:resolve", "alma", "test");
+  expect(native.check_my_address).toHaveBeenCalledWith("utest1mine");
+  expect(screen.getByText("via Nym · 1.1s")).toBeInTheDocument();
+});
+
+it("rejects a Cyrillic lookalike before sending a query", async () => {
+  ipcRenderer.invoke.mockReset();
+  showNameCheck();
+  typeAndVerify("аlma.zcash");
+  expect(await screen.findByText(/Could not verify/)).toBeInTheDocument();
+  expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+  expect(native.check_my_address).not.toHaveBeenCalled();
 });

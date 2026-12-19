@@ -2,6 +2,7 @@ import React, { useCallback, useContext, useMemo, useState } from "react";
 import { MessagesSquareIcon, SearchXIcon } from "lucide-react";
 import styles from "./Messages.module.css";
 import { ValueTransferClass, ValueTransferKindEnum } from "../appstate";
+import { useZnsReverse } from "../../utils/znsReverse";
 import { ContextApp } from "../../context/ContextAppState";
 import { addressNames } from "../addressBook/AddressbookImpl";
 import { useI18n } from "../../i18n/i18n";
@@ -46,6 +47,7 @@ const Messages: React.FC = () => {
   );
 
   // Searched and filtered before the page is cut, so both reach every memo.
+  const reverse = useZnsReverse(allMemos);
   const kept: ValueTransferClass[] = useMemo(
     () =>
       allMemos.filter((vt) => {
@@ -92,6 +94,7 @@ const Messages: React.FC = () => {
       <MessageCard
         key={`${index}-${vt.type}-${vt.txid}`}
         vt={vt}
+        names={vt.type === ValueTransferKindEnum.sent && vt.address ? reverse.labels.get(vt.address) : undefined}
         contact={vt.address ? contactOf.get(vt.address) : undefined}
         onOpen={() => setOpenIndex(index)}
         fresh={freshTxids.has(vt.txid)}
@@ -125,6 +128,12 @@ const Messages: React.FC = () => {
             { value: "sent", label: t("dashboard.filter-sent") },
           ]}
         />
+        {reverse.available && (
+          <Button variant="secondary" size="small" busy={reverse.busy} onClick={reverse.resolve}>
+            Resolve names via Nym
+          </Button>
+        )}
+        {reverse.status && <span role="status">{reverse.status}</span>}
         <span className={styles.count}>
           {kept.length === 1 ? t("messages.count-one") : t("messages.count-other", { n: kept.length })}
         </span>
@@ -179,6 +188,7 @@ const Messages: React.FC = () => {
           move={move}
           onClose={close}
           contactOf={contactOf}
+          resolvedNames={reverse.labels}
         />
       )}
     </Screen>
