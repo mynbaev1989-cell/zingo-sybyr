@@ -1161,6 +1161,30 @@ test("R10-01: Mainnet claimInfo fails closed when built-in indexers disagree on 
   assert.strictEqual(ok.treasuryAddress, T1);
 });
 
+test("R10-02: Mainnet resolve({ builtInOnly: true }) fails closed on conflicting addresses while tolerating lag/failover", async () => {
+  const A1 = "u1" + "q".repeat(70);
+  const A2 = "u1" + "z".repeat(70);
+  const conflict = fakeNative({
+    post: (url) => rpcOk({ address: url.includes("zcashnames.com") ? A1 : A2, name: "zingosybyr" }),
+  });
+  const bad = await make(conflict).zns.resolve("zingosybyr", "main", { fresh: true, builtInOnly: true });
+  assert.deepStrictEqual(bad, { ok: false, reason: "network", route: "nym" });
+
+  // Secondary indexer lagging behind the newly minted block (returning null) must not falsely reject.
+  const lagging = fakeNative({
+    post: (url) => (url.includes("zcashnames.com") ? rpcOk({ address: A1, name: "zingosybyr" }) : rpcOk(null)),
+  });
+  const okLag = await make(lagging).zns.resolve("zingosybyr", "main", { fresh: true, builtInOnly: true });
+  assert.strictEqual(okLag.ok, true);
+  assert.strictEqual(okLag.address, A1);
+
+  // Secondary indexer agreeing on the address succeeds cleanly.
+  const agreeing = fakeNative({ post: () => rpcOk({ address: A1, name: "zingosybyr" }) });
+  const okAgree = await make(agreeing).zns.resolve("zingosybyr", "main", { fresh: true, builtInOnly: true });
+  assert.strictEqual(okAgree.ok, true);
+  assert.strictEqual(okAgree.address, A1);
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

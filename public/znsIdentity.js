@@ -455,6 +455,26 @@ function createZnsIdentity(deps) {
           value.proofVerified = false;
         }
       }
+      if (builtInOnly && value.proofVerified !== false) {
+        // Cross-check any reachable secondary built-in indexer (Mainnet) so a single
+        // compromised endpoint cannot spoof claim verification with a conflicting address.
+        const secondaryBuiltIns = ENDPOINTS[c].filter((ep) => ep !== endpoint);
+        for (const peer of secondaryBuiltIns) {
+          try {
+            const peerRes = await postJson(
+              peer,
+              { jsonrpc: "2.0", id: 1, method: "resolve", params: { query: name } },
+              opts,
+            );
+            const peerAddr = peerRes.result && peerRes.result.address;
+            if (typeof peerAddr === "string" && UA_RE[c].test(peerAddr) && peerAddr !== value.address) {
+              return { ok: false, reason: "network", route };
+            }
+          } catch {
+            // Preserve availability if the secondary built-in indexer is down or lagging.
+          }
+        }
+      }
       // Never cache clearnet answers, failed proofs, built-in-only claim checks, or responses across a resolver change.
       if (!builtInOnly && route === "nym" && value.proofVerified !== false && epoch === resolverEpoch) {
         cacheSet(resolveCache, key, { value, expires: now() + RESOLVE_TTL_MS }, RESOLVE_CACHE_MAX);
