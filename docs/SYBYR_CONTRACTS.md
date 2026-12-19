@@ -13,20 +13,20 @@ Verified against upstream `zingolabs/zingo-pc:dev` (`70630d68`) and pinned `zing
 
 ## 2. Layer 1: Rust Nym 4.0 In-Process `POST` & Binary Fetch
 
-Built on pinned `zingolabs/zingolib` rev `c50a0bdf1c393eca7a7b9431d723c273582206e2` (in-process Nym 4.0, no external proxy sidecar; fresh Nym exit per call; raw `hyper::body::Bytes`; fail-closed `HttpGetError::SenderExposed`):
+The fork starts from upstream `zingolabs/zingolib` rev `c50a0bdf1c393eca7a7b9431d723c273582206e2` (in-process Nym 4.0, no external proxy sidecar; fresh Nym exit per call; raw `hyper::body::Bytes`; fail-closed `HttpGetError::SenderExposed`):
 
 1. **`crates/netutils/src/uplink/access.rs`:** Adds `NetworkAccess::get_with_timeout` and `NetworkAccess::post_with_timeout` (`<= 64 KiB` request, `<= 1 MiB` response, HTTPS only, no HTTP redirects, `HttpGetError::SenderExposed` when Nym is off) and `content_type` on `HttpResponse`.
 2. **`crates/netutils/src/dns.rs` (`F-07`):** Orders IPv4 Cloudflare/Quad9 DoH/DoT endpoints ahead of IPv6 with `timeout = 2 s` and `num_concurrent_reqs = 4` so blackholed Windows 11 Teredo IPv6 routes do not stall `INDEXER_CONNECT_TIMEOUT`.
 3. **`crates/zingolib`:** Exposes `LightClient::network_access(&self) -> Option<NetworkAccess>`.
 4. **`native/src/lib.rs` (beside `NETWORK_STATUS` at HEAD L470; upstream `zec_price_over_mixnet` at HEAD L2590) & `native/src/lock_discipline_tests.rs`:**
-   * All three new ZNS Neon methods (`mixnet_post`, `mixnet_fetch_bytes`, `set_zns_custom_host`) clone `NetworkAccess` under a brief `LIGHTCLIENT` read guard and release the guard BEFORE `RT.block_on(...)`.
+   * `mixnet_post` and `mixnet_fetch_bytes` clone `NetworkAccess` under a brief `LIGHTCLIENT` read guard and drop it before `RT.block_on(...)`. `set_zns_custom_host` validates and updates local state synchronously.
    * Rust URL/host guard requires `https:`, port absent or `443`, no userinfo, no IP literals / `localhost` / `.local`, and exact allowlists: `mixnet_post` allows `main.zcashnames.com`, `light.zcash.me`, `zcash.me`, or registered `custom_zns_host`; `mixnet_fetch_bytes` allows `zcash.me`, `*.zcash.me`, or `*.supabase.co`.
    * None of the three native methods is exposed in `public/preload.js`.
 5. **Pinning:** All three direct `zingolib` crates in `native/Cargo.toml` (resolving all five workspace crates in `native/Cargo.lock`) pin exact 40-char rev `96cf8075bb110c2f44d59533f4b17581b6f6f8d8` from `mynbaev1989-cell/zingolib`.
 
 ## 3. Layer 2: Electron Main IPC Contract
 
-Implementation lives in `public/znsIdentity.js`, wired via `registerZnsIpc` in `public/electron.js` (HEAD L924; replaces upstream `70630d68:public/electron.js:929-961`) and allowlisted in `public/preload.js` (`ALLOWED_INVOKE`). Electron Main calls `getNative()` (`public/electron.js` HEAD L1407; upstream `70630d68:L1433`) directly.
+Implementation lives in `public/znsIdentity.js`, wired via `registerZnsIpc` in `public/electron.js` (L937; replaces upstream `70630d68:public/electron.js:929-961`) and allowlisted in `public/preload.js` (`ALLOWED_INVOKE`). Electron Main calls `getNative()` (`public/electron.js` L1420; upstream `70630d68:L1433`) directly.
 
 ### Renderer TypeScript Types (`src/utils/zns.ts`)
 
@@ -75,14 +75,14 @@ export type ZnsProfileResult =
 * `"zns:resolve"` `(name, chain, opts?: { allowClearnet?: boolean; fresh?: boolean })`: fail-closed Nym 4.0 by default; Mainnet failover `main.zcashnames.com` <-> `light.zcash.me/zns-mainnet`; 5-min RAM cache (Nym answers only, bypassed when `fresh: true`); opportunistic strict `verifyProof()`.
 * `"zns:reverse"` `(addresses: string[], chain, opts?: { allowClearnet?: boolean })`: max 20 UAs/call; Fisher-Yates shuffle + 150 to 450 ms random jitter; 10-min RAM-only TTL cache; fail-closed Nym 4.0 by default.
 * `"zns:profile"` `(name, chain, opts?: { znsAddress?: string; allowClearnet?: boolean })`: Mainnet only; fetches `profile_image_url` over Nym via `mixnet_fetch_bytes`, validates PNG (`89 50 4E 47`) / JPEG (`FF D8 FF`) / WebP (`RIFF..WEBP`) magic bytes `<= 256 KiB`, rejects SVG and redirects, never fetches avatars over clearnet.
-* `"zns:claimInfo"` `(name, term, address, chain, opts?: { zecUsdPrice?: number; allowClearnet?: boolean })`: fetches `status` (`treasury_address`) strictly from built-in endpoints (`builtInOnly = true`) so a custom resolver cannot redirect claim payments; checks availability, applies integer-cents +2% buffer, enforces memo `<= 512` UTF-8 bytes.
+* `"zns:claimInfo"` `(name, term, address, chain, opts?: { zecUsdPrice?: number; allowClearnet?: boolean })`: fetches `status` (`treasury_address`) strictly from built-in endpoints (`builtInOnly = true`) so a custom resolver cannot redirect claim payments; checks availability against built-in endpoints too, applies integer-cents +2% buffer, enforces memo `<= 512` UTF-8 bytes.
 * `"zns:doctorProbe"` `(chain)`: fires live `status` JSON-RPC `POST` over Nym 4.0 for `MixnetDoctor`.
 * `"zns:getResolverConfig"` / `"zns:setResolverUrl"`: manages optional Custom HTTPS ZNS Resolver URL (port 443, calls `set_zns_custom_host`) and returns cached registry `viewingKey` with zero passive network traffic.
 
 ### Opt-In Shielded Memo Reply-To Convention
 * When the user enables *"Include my ZNS Reply-To"* (default **OFF**) in `SendConfirmModal`, `getSendManyJSON.ts` prepends `sybyr:<name>\n` (or `sybyr:<name>` if memo is empty), where `<name>` matches `/^[a-z0-9]{1,63}$/` and UTF-8 memo length stays `<= 512` bytes.
 * Protocol memos starting with `ZNS:` are never tagged with Reply-To (enforced in both `SendConfirmModal.tsx` and `getSendManyJSON.ts`).
-* `MessageCard.tsx` labels incoming `sybyr:<name>` tags explicitly as unverified sender claims until the user triggers on-demand Nym verification.
+* `MessageCard.tsx` labels incoming `sybyr:<name>` tags explicitly as unverified sender claims even after a Nym lookup checks the destination.
 
 ## 4. Module Ownership & Verification Gates
 

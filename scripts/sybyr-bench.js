@@ -1,15 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 
-/**
- * Zingo Sybyr — Multi-Run Protocol & Latency Measurement Harness (`scripts/sybyr-bench.js`).
- *
- * Режимы:
- *   node scripts/sybyr-bench.js --baseline   (N=5 замеров живых ZNS/Zcash.me эндпоинтов для базовой телеметрии)
- *   node scripts/sybyr-bench.js --nym        (N=5 замеров через скомпилированный Nym 4.0 `native.node`, после Gate 1)
- *
- * Записывает чистый отчёт в `docs/MEASUREMENTS.md` (без личных данных и локальных путей).
- */
+// --baseline makes direct HTTPS requests. --nym uses the native client.
+// Keep new runs separate from the reviewed evidence in docs/.
 
 const fs = require("fs");
 const path = require("path");
@@ -17,7 +10,8 @@ const https = require("https");
 const { performance } = require("perf_hooks");
 
 const ROOT = path.resolve(__dirname, "..");
-const OUT_MD = path.join(ROOT, "docs", "MEASUREMENTS.md");
+const OUT_DIR = path.join(ROOT, "dist-verify");
+const OUT_MD = path.join(OUT_DIR, "baseline.md");
 const RUNS = 5;
 
 function httpsRequest(urlStr, method, body) {
@@ -42,6 +36,8 @@ function httpsRequest(urlStr, method, body) {
       },
       (res) => {
         const chunks = [];
+        res.on("error", reject);
+        res.on("error", reject);
         res.on("data", (c) => chunks.push(c));
         res.on("end", () => {
           const rttMs = Math.round(performance.now() - t0);
@@ -85,14 +81,16 @@ async function benchEndpoint(label, url, method, body) {
     try {
       const res = await httpsRequest(url, method, body);
       lastStatus = res.status;
+      if (res.status !== 200) throw new Error("HTTP failure");
+      const data = JSON.parse(res.body);
+      const valid = method === "GET"
+        ? data?.username === "zechariah" && Boolean(data.address || data.zcash_address)
+        : !data?.error && (JSON.parse(body).method === "status"
+          ? Number.isInteger(data?.result?.synced_height)
+          : Boolean(data?.result?.address));
+      if (!valid) throw new Error("Unexpected endpoint response");
       rtts.push(res.rttMs);
-      if (!sample && res.status === 200) {
-        try {
-          sample = JSON.parse(res.body);
-        } catch {
-          sample = null;
-        }
-      }
+      sample ??= data;
     } catch {
       failures += 1;
     }
@@ -153,57 +151,20 @@ async function runBaseline() {
     fmtRow(results[2], `proof present=${Boolean(results[2].sample?.result?.proof)}`),
     fmtRow(results[3], `height=${testStatus.synced_height ?? "?"} · treasury=${testStatus.treasury_address ? "present" : "missing"}`),
     fmtRow(results[4], `resolved=${Boolean(testResolve?.address || (Array.isArray(testResolve) && testResolve.length > 0))}`),
-    fmtRow(results[5], `verified=${Boolean(zcashMe.address_verified)} · avatarHost=${zcashMe.profile_image_url ? new URL(zcashMe.profile_image_url).hostname : "none"}`),
+    fmtRow(results[5], `verified=${Boolean(zcashMe.address_verified)} · avatarHost=${zcashMe.profile_image_url ? new URL(zcashMe.profile_image_url, "https://zcash.me").hostname : "none"}`),
   ];
 
-  const md = `# Zingo Sybyr — Live Measurements & Privacy Audit (\`MEASUREMENTS.md\`)
+  const md = `# Direct HTTPS reference
+Generated ${nowIso}. Notes describe the first valid response per endpoint.
+No wallet or Nym checks run in this mode.
 
-Generated automatically by \`node scripts/sybyr-bench.js\` on **${nowIso}** (\`N = ${RUNS}\` runs per endpoint).
-
-## 1. Direct Endpoint Baseline (Pre-Mixnet Reference, \`N = ${RUNS}\`)
-
-These direct HTTPS measurements establish upstream endpoint latency, sync heights, failover health, and live schema facts before adding Nym 4.0 mixnet hops.
-
-| Endpoint & Operation | Method | Success | Min | Median | Max | Verified Live Facts |
-|---|---|---:|---:|---:|---:|---|
+| Endpoint | Method | Success | Min | Median | Max | Sample |
+|---|---|---|---|---|---|---|
 ${rows.join("\n")}
-
-### Protocol Observations Confirmed Automatically
-* **Mainnet primary & failover parity:** \`main.zcashnames.com\` and \`light.zcash.me/zns-mainnet\` both answer identical JSON-RPC \`POST\` calls.
-* **Testnet live registry:** \`light.zcash.me/zns-testnet\` reports \`treasury_address\` in \`status\` and resolves \`almatymeetup\`.
-* **Opportunistic proof handling (\`F-04\`):** \`with_proof: true\` currently returns \`proof present=${Boolean(results[2].sample?.result?.proof)}\` on Mainnet, validating Sybyr's opportunistic verification strategy.
-* **Avatar host boundary (\`F-05\`):** \`zcash.me/api/lookup/zechariah\` serves avatars from \`${zcashMe.profile_image_url ? new URL(zcashMe.profile_image_url).hostname : "n/a"}\`, validating Rust \`mixnet_fetch_bytes\` allowlist (\`*.supabase.co\`, \`*.zcash.me\`, \`zcash.me\`).
-
----
-
-## 2. In-Process Nym 4.0 Fresh-Exit vs RAM Cache (\`N = ${RUNS}\`)
-
-> **Status:** Track 1 (\`NetworkAccess::post_with_timeout\` + lock-free Neon \`mixnet_post\` / \`mixnet_fetch_bytes\`) merges at **Gate 1 (Sat 20:00 UTC+5)**. This section will be populated with real Nym 4.0 fresh-exit RTTs, RAM cache (\`0 ms\`), and the \`0\`-clearnet-packet audit via \`node scripts/sybyr-bench.js --nym\` + \`node scripts/sybyr-e2e.js --live\` prior to Hard Feature Freeze (Sun 15:00 UTC+5).
-
-## 3. Empirical Zero-Clearnet Audit (SES \`forbiddenFetch\` + Electron Main)
-
-| Check | Tool | Expected | Status |
-|---|---|---|---|
-| Renderer external \`fetch()\` blocked under SES lockdown | \`node scripts/sybyr-e2e.js\` | \`0\` clearnet calls | Passing (baseline \`native.node\`) |
-| Main-only Nym methods absent from \`public/preload.js\` | \`yarn sybyr:verify\` | \`0\` exposed raw proxy methods | Passing |
-| Zero LavaMoat policy drift | \`git diff --exit-code -- lavamoat/webpack/policy.json\` | \`0\` lines changed | Passing |
 `;
-
-  const existing = fs.existsSync(OUT_MD) ? fs.readFileSync(OUT_MD, "utf8") : "";
-  const marker = "## 2. In-Process Nym 4.0 Fresh-Exit vs RAM Cache";
-  const preservedTail =
-    existing.indexOf(marker) !== -1
-      ? existing.slice(existing.indexOf(marker))
-      : `${marker} (\`N = ${RUNS}\`)\n\nRun \`node scripts/sybyr-bench.js --nym\` with compiled \`src/native.node\` to measure in-process Nym 4.0 latency and save raw samples to \`docs/measurements-raw.json\`.\n`;
-  const finalMd = md.slice(0, md.indexOf(marker)) + preservedTail;
-
-  const totalOk = results.reduce((sum, r) => sum + r.okRuns, 0);
-  if (totalOk === 0) {
-    throw new Error("All live benchmark requests failed (no network access?) — refusing to write empty MEASUREMENTS.md");
-  }
-
-  fs.writeFileSync(OUT_MD, finalMd, "utf8");
-  console.log(`[sybyr-bench] Wrote ${OUT_MD}`);
+  fs.writeFileSync(OUT_MD, md, "utf8");
+  console.log(OUT_MD);
+  if (results.some((r) => !r.okRuns)) throw new Error("Endpoint without valid samples");
 }
 
 async function runNymBench() {
@@ -219,7 +180,7 @@ async function runNymBench() {
   fs.mkdirSync(nymDir, { recursive: true });
 
   let clearnetCalls = 0;
-  console.log(`[sybyr-bench --nym] Booting isolated ephemeral Nym 4.0 client for N=${RUNS} fresh-exit measurements...`);
+  console.log(`[sybyr-bench --nym] Booting isolated ephemeral Nym 4.0 client for N=${RUNS} uncached measurements...`);
   try {
     native.set_wallet_base_dir(tmpDir);
     native.set_nym_cache_dir(nymDir);
@@ -271,19 +232,19 @@ async function runNymBench() {
         },
       });
 
-    const mMainResolve = await measureFresh("Mainnet ZNS Resolve (`zechariah`, fresh Nym exit)", async () => {
+    const mMainResolve = await measureFresh("Mainnet ZNS Resolve (`zechariah`, uncached)", async () => {
       const r = await mkZns().resolve("zechariah", "main");
-      if (!r.ok) throw new Error(r.reason);
+      if (!r.ok || r.route !== "nym") throw new Error(r.reason || "unexpected route");
       return { rttMs: r.rttMs, note: `endpoint=${r.endpoint}` };
     });
 
-    const mTestResolve = await measureFresh("Testnet ZNS Resolve (`almatymeetup`, fresh Nym exit)", async () => {
+    const mTestResolve = await measureFresh("Testnet ZNS Resolve (`almatymeetup`, uncached)", async () => {
       const r = await mkZns().resolve("almatymeetup", "test");
-      if (!r.ok) throw new Error(r.reason);
+      if (!r.ok || r.route !== "nym") throw new Error(r.reason || "unexpected route");
       return { rttMs: r.rttMs, note: `route=${r.route}` };
     });
 
-    const mDoctor = await measureFresh("Testnet ZNS Doctor Probe (`status`, fresh Nym exit)", async () => {
+    const mDoctor = await measureFresh("Testnet ZNS Doctor Probe (`status`, uncached)", async () => {
       const r = await mkZns().doctorProbe("test");
       if (!r.ok) throw new Error(r.error || "probe-failed");
       return { rttMs: r.rttMs, note: `height=${r.syncedHeight}` };
@@ -291,11 +252,14 @@ async function runNymBench() {
 
     const znsShared = mkZns();
     const firstMain = await znsShared.resolve("zechariah", "main");
+    if (!firstMain.ok || firstMain.route !== "nym") throw new Error("Cache warmup failed");
     const mProfile = await measureFresh("Zcash.me Profile + Avatar OVER NYM (`zechariah`)", async () => {
-      const r = await mkZns().profile("zechariah", "main", { znsAddress: firstMain.ok ? firstMain.address : undefined });
-      if (!r.ok) throw new Error(r.reason);
+      const start = performance.now();
+      const r = await mkZns().profile("zechariah", "main", { znsAddress: firstMain.address });
+      if (!r.ok || r.route !== "nym") throw new Error(r.reason || "unexpected route");
+      if (!r.profile.avatarDataUri || r.verdict !== "verified-match") throw new Error("Missing avatar or match");
       return {
-        rttMs: r.rttMs,
+        rttMs: Math.round(performance.now() - start),
         note: `verdict=${r.verdict} · avatar=${r.profile.avatarDataUri ? "PNG/JPEG/WebP over Nym" : "none"}`,
       };
     });
@@ -307,18 +271,13 @@ async function runNymBench() {
       const t0 = performance.now();
       const hit = await znsShared.resolve("zechariah", "main");
       const elapsed = Number((performance.now() - t0).toFixed(3));
-      if (hit.ok && hit.route === "cache") {
+      if (hit.ok && hit.route === "cache" && hit.address === firstMain.address) {
         cacheOk += 1;
         lastCacheRoute = hit.route;
         cacheSamples.push(elapsed);
       }
     }
-    const cacheSorted = [...cacheSamples].sort((a, b) => a - b);
-    const cacheMin = cacheSorted.length ? cacheSorted[0].toFixed(3) : "—";
-    const cacheMed = cacheSorted.length ? cacheSorted[Math.floor(cacheSorted.length / 2)].toFixed(3) : "—";
-    const cacheMax = cacheSorted.length ? cacheSorted[cacheSorted.length - 1].toFixed(3) : "—";
-
-    const rawOutPath = path.join(ROOT, "docs", "measurements-raw.json");
+    const rawOutPath = path.join(OUT_DIR, "measurements-raw.json");
     const rawReport = {
       generatedAt: new Date().toISOString(),
       runs: RUNS,
@@ -337,42 +296,10 @@ async function runNymBench() {
       },
     };
     fs.writeFileSync(rawOutPath, JSON.stringify(rawReport, null, 2) + "\n", "utf8");
-    console.log(`[sybyr-bench --nym] Wrote raw samples to ${rawOutPath}`);
-
-    const fmtNymRow = (m) =>
-      m.metrics
-        ? `| ${m.label} | ${m.okRuns}/${RUNS} | ${m.metrics.min} ms | **${m.metrics.median} ms** | ${m.metrics.max} ms | ${m.extra} |`
-        : `| ${m.label} | 0/${RUNS} | — | — | — | failed |`;
-
-    const nymSection = `## 2. In-Process Nym 4.0 Fresh-Exit vs RAM Cache (\`N = ${RUNS}\`)
-
-Measured automatically via \`node scripts/sybyr-bench.js --nym\` on **${rawReport.generatedAt}** (in-process Nym 4.0 boot: **${bootMs} ms**, \`clearnetCallsObserved = ${clearnetCalls}\`, fresh Nym exit per uncached call; raw per-run samples saved to [\`docs/measurements-raw.json\`](measurements-raw.json)):
-
-| Operation (Over In-Process Nym 4.0) | Success | Min | Median | Max | Verified Result |
-|---|---:|---:|---:|---:|---|
-${[mMainResolve, mTestResolve, mDoctor, mProfile].map(fmtNymRow).join("\n")}
-| RAM Cache Hit (\`zechariah\`, ${RUNS} timed repeat lookups) | ${cacheOk}/${RUNS} | ${cacheMin} ms | **${cacheMed} ms** | ${cacheMax} ms | \`route=${lastCacheRoute}\` · 0 network calls |
-
-## 3. Instrumentation Scope & Verification Commands
-
-* **Observed in this benchmark run:** \`clearnetCallsObserved = ${clearnetCalls}\` across all ${RUNS}-run Nym 4.0 benchmarks (throwing \`clearnetFetch\` spy attached).
-* **Instrumentation boundary:** During the tested ZNS workflows, our JavaScript instrumentation observed \`0\` calls to \`globalThis.fetch\` and the injected clearnet transport; inside Rust, \`zl-netutils::NetworkAccess\` refuses all \`GET\`/\`POST\` requests with \`HttpGetError::SenderExposed\` when Nym is off (verified by \`uplink::tests::mixnet_off_refuses_every_get_and_post\`). Independent OS-level packet capture remains external verification.
-* **Reproducible verification commands (run directly rather than reading static status text):**
-  * \`yarn sybyr:verify\`: vector SHA-256 + production conformance, preload boundary, zero renderer \`fetch()\`, LavaMoat upstream SHA-256 check, \`lint:main\`, 44 Electron main security tests, and 31 Jest suites (512 tests).
-  * \`node scripts/sybyr-e2e.js --live\`: live Nym 4.0 E2E (requires active SES \`lockdown\` and Track 1 native exports).
-  * \`LAVAMOAT_GENERATE_POLICY=1 yarn script:build && git diff --exit-code lavamoat/webpack/policy.json\`: production LavaMoat 0-diff build check.
-`;
-
-    let existing = fs.existsSync(OUT_MD) ? fs.readFileSync(OUT_MD, "utf8") : "";
-    const marker = "## 2. In-Process Nym 4.0 Fresh-Exit vs RAM Cache";
-    const idx = existing.indexOf(marker);
-    if (idx !== -1) {
-      existing = existing.slice(0, idx) + nymSection;
-    } else {
-      existing += "\n" + nymSection;
+    console.log(`${rawOutPath} (injected clearnetFetch calls: ${clearnetCalls}, cache hits: ${cacheOk}/${RUNS})`);
+    if (clearnetCalls || cacheOk !== RUNS || Object.values(rawReport.operations).some((op) => !op.okRuns)) {
+      throw new Error("Unexpected fetch attempt, missing cache hit or no valid samples");
     }
-    fs.writeFileSync(OUT_MD, existing, "utf8");
-    console.log(`[sybyr-bench --nym] Updated ${OUT_MD} with real N=${RUNS} Nym 4.0 measurements!`);
   } finally {
     try {
       native.deinitialize();
@@ -388,7 +315,12 @@ ${[mMainResolve, mTestResolve, mDoctor, mProfile].map(fmtNymRow).join("\n")}
 }
 
 async function main() {
-  if (process.argv.includes("--nym")) {
+  const mode = process.argv[2];
+  if (process.argv.length !== 3 || !["--baseline", "--nym"].includes(mode)) {
+    throw new Error("Choose --nym or --baseline (direct HTTPS)");
+  }
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  if (mode === "--nym") {
     await runNymBench();
     process.exit(0);
   }
