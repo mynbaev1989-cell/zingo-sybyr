@@ -7,9 +7,10 @@ import SendManyJsonType from "./SendManyJSONType";
  * except that a memo longer than a note can hold becomes several outputs to
  * the same address.
  */
-export function recipientsToSendManyJSON(toaddrs: ToAddrClass[]): SendManyJsonType[] {
+export function recipientsToSendManyJSON(toaddrs: ToAddrClass[], replyToTag?: string): SendManyJsonType[] {
   return toaddrs.flatMap((to: ToAddrClass) => {
-    const memo: string = (to.memo || "") + (to.memoReplyTo || "");
+    const existingMemo: string = (to.memo || "") + (to.memoReplyTo || "");
+    const memo: string = replyToTag ? `${replyToTag}${existingMemo ? `\n${existingMemo}` : ""}` : existingMemo;
     const amount: number = parseInt((to.amount * 10 ** 8).toFixed(0));
 
     if (memo === "") {
@@ -35,8 +36,8 @@ export function recipientsToSendManyJSON(toaddrs: ToAddrClass[]): SendManyJsonTy
   });
 }
 
-function getSendManyJSON(sendPageState: SendPageStateClass): SendManyJsonType[] {
-  return recipientsToSendManyJSON(sendPageState.toaddrs);
+function getSendManyJSON(sendPageState: SendPageStateClass, replyToTag?: string): SendManyJsonType[] {
+  return recipientsToSendManyJSON(sendPageState.toaddrs, replyToTag);
 }
 
 export default getSendManyJSON;
