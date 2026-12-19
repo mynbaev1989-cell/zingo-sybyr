@@ -20,6 +20,8 @@ describe("zns utility", () => {
   describe("isZnsAlias", () => {
     it.each([
       ["alice.zcash", true],
+      [`${"a".repeat(63)}.zcash`, true],
+      [`${"a".repeat(64)}.zcash`, false],
       ["bob123.zcash", true],
       ["Alice.zcash", true],
       // Edge hands out names in this form, against the same registry.
@@ -175,6 +177,29 @@ describe("zns utility", () => {
       expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:resolve", "bob123", ServerChainNameEnum.testChainName);
     });
 
+
+    it("passes allowClearnet only when the caller explicitly opts in", async () => {
+      ipcRenderer.invoke.mockResolvedValue({ ok: true, address: "u1qq...route", route: "clearnet" });
+      const result = await resolveZnsAlias("alice", ServerChainNameEnum.mainChainName, { allowClearnet: true });
+      expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:resolve", "alice", ServerChainNameEnum.mainChainName, {
+        allowClearnet: true,
+      });
+      expect(result).toEqual({ ok: true, address: "u1qq...route", route: "clearnet" });
+    });
+
+    it("does not reuse a clearnet-enabled cache entry without that opt-in", async () => {
+      ipcRenderer.invoke
+        .mockResolvedValueOnce({ ok: true, address: "u1clearnet", route: "clearnet" })
+        .mockResolvedValueOnce({ ok: true, address: "u1nym", route: "nym" });
+      await resolveZnsAlias("alice", ServerChainNameEnum.mainChainName, { allowClearnet: true });
+      expect(await resolveZnsAlias("alice", ServerChainNameEnum.mainChainName)).toEqual({
+        ok: true,
+        address: "u1nym",
+        route: "nym",
+      });
+      expect(ipcRenderer.invoke).toHaveBeenCalledTimes(2);
+    });
+
     it("returns not-found when IPC reports not-found", async () => {
       ipcRenderer.invoke.mockResolvedValue({ ok: false, reason: "not-found" });
       const result = await resolveZnsAlias("ghost.zcash", ServerChainNameEnum.mainChainName);
@@ -201,6 +226,7 @@ describe("zns utility", () => {
       expect(await resolveZnsAlias("pepe.zec", ServerChainNameEnum.mainChainName)).toEqual({
         ok: true,
         address: "u1old",
+        route: "cache",
       });
       expect(await resolveZnsAlias("pepe.zec", ServerChainNameEnum.mainChainName, { fresh: true })).toEqual({
         ok: true,
@@ -209,6 +235,7 @@ describe("zns utility", () => {
       expect(await resolveZnsAlias("pepe.zec", ServerChainNameEnum.mainChainName)).toEqual({
         ok: true,
         address: "u1new",
+        route: "cache",
       });
     });
 
@@ -222,7 +249,8 @@ describe("zns utility", () => {
       ipcRenderer.invoke.mockResolvedValue({ ok: true, address: "u1qq...cached" });
       const a = await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName);
       const b = await resolveZnsAlias("alice.zcash", ServerChainNameEnum.mainChainName);
-      expect(a).toEqual(b);
+      expect(a).toEqual({ ok: true, address: "u1qq...cached" });
+      expect(b).toEqual({ ok: true, address: "u1qq...cached", route: "cache" });
       expect(ipcRenderer.invoke).toHaveBeenCalledTimes(1);
     });
 
