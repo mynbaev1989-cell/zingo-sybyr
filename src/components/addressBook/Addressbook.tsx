@@ -457,6 +457,16 @@ const AddressBook: React.FC<AddressBookProps> = ({
             </label>
           </div>
 
+          <Button
+            variant="quiet"
+            size="small"
+            disabled={refreshingZns || refreshableZnsContacts.length === 0}
+            onClick={() => void refreshContacts()}
+          >
+            <RefreshCwIcon size={15} aria-hidden="true" />
+            {refreshingZns ? "Refreshing ZNS contacts…" : "Refresh ZNS contacts"}
+          </Button>
+
           <Card className={styles.listCard}>
             {contactsShown.length > 0 ? (
               contactsShown.map((entry) => (
