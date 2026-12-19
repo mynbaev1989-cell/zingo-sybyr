@@ -156,3 +156,62 @@
   text-align: right;
   overflow-wrap: anywhere;
 }
+
+.queryLogPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.queryLogHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.queryLogList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-height: 180px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-2xs);
+}
+
+.queryLogRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-wrap: anywhere;
+}
+
+.queryLogRow:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.queryLogMeta {
+  overflow-wrap: anywhere;
+}
+
+.queryLogRight {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

@@ -48,6 +48,7 @@ const PROFILE_MAX_BYTES = 64 * 1024;
 const AVATAR_MAX_BYTES = 256 * 1024;
 const CLEARNET_MAX_BYTES = 1024 * 1024;
 const MEMO_MAX_BYTES = 512;
+const QUERY_LOG_MAX = 50;
 
 // zns-mint pricing.rs: annual USD by name length 1..9, then 10+.
 const ANNUAL_USD = [12480, 2720, 920, 472, 188, 112, 48, 32, 24, 18];
@@ -154,6 +155,21 @@ function safeRttMs(value) {
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
+function hostOf(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl) return "";
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function summarizeTarget(target) {
+  if (typeof target !== "string") return "";
+  if (target.length <= 24) return target;
+  return `${target.slice(0, 10)}…${target.slice(-8)}`;
+}
+
 function fisherYates(items, randomInt) {
   const out = items.slice();
   for (let i = out.length - 1; i > 0; i--) {
@@ -230,8 +246,27 @@ function createZnsIdentity(deps) {
   const resolveCache = new Map();
   const reverseCache = new Map();
   const viewingKeys = { main: null, test: null };
+  const queryLog = [];
   let resolverEpoch = 0;
   let resolverQueue = Promise.resolve();
+
+  // Bounded RAM-only egress audit log (never persisted to disk, never exported in reports).
+  function recordQuery(chain, op, target, url, route, rttMs, outcome) {
+    if (!chain) return;
+    queryLog.push({
+      at: now(),
+      chain,
+      op,
+      target: summarizeTarget(target),
+      host: hostOf(url),
+      route: route === "clearnet" ? "clearnet" : "nym",
+      rttMs: safeRttMs(rttMs),
+      outcome,
+    });
+    if (queryLog.length > QUERY_LOG_MAX) {
+      queryLog.splice(0, queryLog.length - QUERY_LOG_MAX);
+    }
+  }
 
   function cacheGet(map, key) {
     const hit = map.get(key);
@@ -436,12 +471,15 @@ function createZnsIdentity(deps) {
         builtInOnly,
       );
       if (result === null) {
+        recordQuery(c, "resolve", `${name}.zcash`, endpoint, route, rttMs, "not-found");
         return { ok: false, reason: "not-found", route };
       }
       if (!result || typeof result.address !== "string" || !UA_RE[c].test(result.address)) {
+        recordQuery(c, "resolve", `${name}.zcash`, endpoint, route, rttMs, "error");
         return { ok: false, reason: "network", route };
       }
       if (result.name !== undefined && result.name !== name) {
+        recordQuery(c, "resolve", `${name}.zcash`, endpoint, route, rttMs, "error");
         return { ok: false, reason: "network", route };
       }
       const value = copyRegMeta({ ok: true, address: result.address, route, rttMs, endpoint }, result);
@@ -468,6 +506,7 @@ function createZnsIdentity(deps) {
             );
             const peerAddr = peerRes.result && peerRes.result.address;
             if (typeof peerAddr === "string" && UA_RE[c].test(peerAddr) && peerAddr !== value.address) {
+              recordQuery(c, "resolve", `${name}.zcash`, peer, peerRes.route, peerRes.rttMs, "mismatch");
               return { ok: false, reason: "network", route };
             }
           } catch {
@@ -479,9 +518,29 @@ function createZnsIdentity(deps) {
       if (!builtInOnly && route === "nym" && value.proofVerified !== false && epoch === resolverEpoch) {
         cacheSet(resolveCache, key, { value, expires: now() + RESOLVE_TTL_MS }, RESOLVE_CACHE_MAX);
       }
+      recordQuery(
+        c,
+        "resolve",
+        `${name}.zcash`,
+        endpoint,
+        route,
+        rttMs,
+        value.proofVerified === false ? "proof-failed" : "ok",
+      );
       return value;
     } catch (e) {
-      return { ok: false, reason: e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network", route: "nym" };
+      const reason = e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network";
+      const firstEndpoint = (builtInOnly ? ENDPOINTS[c] : endpointsFor(c))[0];
+      recordQuery(
+        c,
+        "resolve",
+        `${name}.zcash`,
+        firstEndpoint,
+        "nym",
+        0,
+        reason === "mixnet-unavailable" ? "nym-off" : "error",
+      );
+      return { ok: false, reason, route: "nym" };
     }
   }
 
@@ -512,7 +571,7 @@ function createZnsIdentity(deps) {
       await sleep(JITTER_MIN_MS + randomInt(JITTER_MAX_MS - JITTER_MIN_MS + 1));
       const epoch = resolverEpoch;
       try {
-        const { result, route, rttMs } = await rpc(c, "resolve", { query: address }, opts);
+        const { result, route, rttMs, endpoint } = await rpc(c, "resolve", { query: address }, opts);
         if (!Array.isArray(result)) throw new ZnsError("network", "invalid reverse result");
         const names = result
           .filter((r) => r && typeof r.name === "string" && NAME_RE.test(r.name) && r.address === address)
@@ -522,25 +581,41 @@ function createZnsIdentity(deps) {
         if (route === "nym" && epoch === resolverEpoch) {
           cacheSet(reverseCache, `${c}:${address}`, { value, expires: now() + REVERSE_TTL_MS }, REVERSE_CACHE_MAX);
         }
+        recordQuery(c, "reverse", address, endpoint, route, rttMs, names.length > 0 ? "ok" : "not-found");
         results[address] = value;
       } catch (e) {
-        return { ok: false, reason: e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network" };
+        const reason = e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network";
+        recordQuery(
+          c,
+          "reverse",
+          address,
+          endpointsFor(c)[0],
+          "nym",
+          0,
+          reason === "mixnet-unavailable" ? "nym-off" : "error",
+        );
+        return { ok: false, reason };
       }
     }
     return { ok: true, results };
   }
 
-  async function fetchAvatar(rawUrl) {
+  async function fetchAvatar(rawUrl, chain, name) {
     const url = parseStrictHttps(rawUrl);
     if (!url || !isAvatarHost(url.hostname)) return { dataUri: null, rttMs: 0 };
     try {
       // No clearnet fallback for avatars: an image fetch in the clear is a tracking pixel.
       url.hash = "";
       const res = await getBytes(url.href, AVATAR_MAX_BYTES, null);
-      if (res.status !== 200 || res.body.length > AVATAR_MAX_BYTES) return { dataUri: null, rttMs: res.rttMs };
+      if (res.status !== 200 || res.body.length > AVATAR_MAX_BYTES) {
+        recordQuery(chain, "avatar", `${name}.zcash`, url.href, res.route, res.rttMs, "rejected");
+        return { dataUri: null, rttMs: res.rttMs };
+      }
       const mime = sniffImageMime(res.body);
+      recordQuery(chain, "avatar", `${name}.zcash`, url.href, res.route, res.rttMs, mime ? "ok" : "rejected");
       return { dataUri: mime ? `data:${mime};base64,${res.body.toString("base64")}` : null, rttMs: res.rttMs };
     } catch {
+      recordQuery(chain, "avatar", `${name}.zcash`, url.href, "nym", 0, "error");
       return { dataUri: null, rttMs: 0 };
     }
   }
@@ -548,23 +623,41 @@ function createZnsIdentity(deps) {
   async function profile(name, chain, opts) {
     if (typeof name !== "string" || !NAME_RE.test(name)) return { ok: false, reason: "invalid-name", route: "nym" };
     if (chain !== "main") return { ok: false, reason: "mainnet-only", route: "nym" };
+    const profileUrl = `https://zcash.me/api/lookup/${name}`;
     let res;
     try {
-      res = await getBytes(`https://zcash.me/api/lookup/${name}`, PROFILE_MAX_BYTES, opts);
+      res = await getBytes(profileUrl, PROFILE_MAX_BYTES, opts);
     } catch (e) {
-      return { ok: false, reason: e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network", route: "nym" };
+      const reason = e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network";
+      recordQuery(
+        "main",
+        "profile",
+        `${name}.zcash`,
+        profileUrl,
+        "nym",
+        0,
+        reason === "mixnet-unavailable" ? "nym-off" : "error",
+      );
+      return { ok: false, reason, route: "nym" };
     }
-    if (res.status === 404) return { ok: false, reason: "not-found", route: res.route };
+    if (res.status === 404) {
+      recordQuery("main", "profile", `${name}.zcash`, profileUrl, res.route, res.rttMs, "not-found");
+      return { ok: false, reason: "not-found", route: res.route };
+    }
     let raw;
     try {
       if (res.status !== 200) throw new Error();
       raw = JSON.parse(res.body.toString("utf8"));
     } catch {
+      recordQuery("main", "profile", `${name}.zcash`, profileUrl, res.route, res.rttMs, "error");
       return { ok: false, reason: "network", route: res.route };
     }
     const address = str(raw && (raw.address ?? raw.zcash_address));
     const username = str(raw && raw.username);
-    if (!address || !username) return { ok: false, reason: "not-found", route: res.route };
+    if (!address || !username) {
+      recordQuery("main", "profile", `${name}.zcash`, profileUrl, res.route, res.rttMs, "not-found");
+      return { ok: false, reason: "not-found", route: res.route };
+    }
 
     const links = (Array.isArray(raw.links) ? raw.links : [])
       .map((l) => {
@@ -575,7 +668,7 @@ function createZnsIdentity(deps) {
       .slice(0, 32);
     const avatar =
       res.route === "nym" && raw.profile_image_url
-        ? await fetchAvatar(raw.profile_image_url)
+        ? await fetchAvatar(raw.profile_image_url, "main", name)
         : { dataUri: null, rttMs: 0 };
     const p = {
       username,
@@ -600,6 +693,7 @@ function createZnsIdentity(deps) {
     else if (znsAddress !== null && p.addressVerified && !p.isSuffixedClone && p.username.toLowerCase() === name) {
       verdict = "verified-match";
     }
+    recordQuery("main", "profile", `${name}.zcash`, profileUrl, res.route, res.rttMs, addressMismatch ? "mismatch" : "ok");
     return { ok: true, profile: p, addressMismatch, verdict, route: res.route, rttMs: safeRttMs(res.rttMs + avatar.rttMs) };
   }
 
@@ -617,10 +711,16 @@ function createZnsIdentity(deps) {
       // so a custom resolver can neither redirect claim funds nor spoof availability for a taken name.
       const epoch = resolverEpoch;
       const status = await rpc(c, "status", {}, opts, true);
-      if (status.result && status.result.synced === false) return { ok: false, reason: "network" };
+      if (status.result && status.result.synced === false) {
+        recordQuery(c, "claim", `${name}.zcash`, status.endpoint, status.route, status.rttMs, "error");
+        return { ok: false, reason: "network" };
+      }
       const treasury = status.result && status.result.treasury_address;
       // Always the live treasury, never the SDK's hard-coded registryAddress.
-      if (typeof treasury !== "string" || !UA_RE[c].test(treasury)) return { ok: false, reason: "network" };
+      if (typeof treasury !== "string" || !UA_RE[c].test(treasury)) {
+        recordQuery(c, "claim", `${name}.zcash`, status.endpoint, status.route, status.rttMs, "error");
+        return { ok: false, reason: "network" };
+      }
       // When multiple independent built-in indexers exist (Mainnet), cross-check any reachable
       // secondary built-in endpoint so a single compromised indexer cannot redirect claim funds.
       const secondaryBuiltIns = ENDPOINTS[c].filter((ep) => ep !== status.endpoint);
@@ -629,6 +729,7 @@ function createZnsIdentity(deps) {
           const peerStatus = await postJson(peer, { jsonrpc: "2.0", id: 1, method: "status", params: {} }, opts);
           const peerTreasury = peerStatus.result && peerStatus.result.treasury_address;
           if (typeof peerTreasury === "string" && UA_RE[c].test(peerTreasury) && peerTreasury !== treasury) {
+            recordQuery(c, "claim", `${name}.zcash`, peer, peerStatus.route, peerStatus.rttMs, "mismatch");
             return { ok: false, reason: "network" };
           }
         } catch {
@@ -645,6 +746,7 @@ function createZnsIdentity(deps) {
           typeof found.result.address !== "string" ||
           !UA_RE[c].test(found.result.address))
       ) {
+        recordQuery(c, "claim", `${name}.zcash`, found.endpoint, found.route, found.rttMs, "error");
         return { ok: false, reason: "network" };
       }
       let available = found.result === null;
@@ -671,6 +773,16 @@ function createZnsIdentity(deps) {
       }
       const usdPrice = claimUsd(name, term);
       const zecUsd = opts && opts.zecUsdPrice;
+      const claimRoute = status.route === "clearnet" || found.route === "clearnet" ? "clearnet" : "nym";
+      recordQuery(
+        c,
+        "claim",
+        `${name}.zcash`,
+        found.endpoint,
+        claimRoute,
+        safeRttMs(status.rttMs + found.rttMs),
+        available ? "available" : "taken",
+      );
       return {
         ok: true,
         name,
@@ -680,10 +792,20 @@ function createZnsIdentity(deps) {
         term,
         usdPrice,
         estimatedZats: claimZats(usdPrice, zecUsd),
-        route: status.route === "clearnet" || found.route === "clearnet" ? "clearnet" : "nym",
+        route: claimRoute,
       };
     } catch (e) {
-      return { ok: false, reason: e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network" };
+      const reason = e.reason === "mixnet-unavailable" ? "mixnet-unavailable" : "network";
+      recordQuery(
+        c,
+        "claim",
+        `${name}.zcash`,
+        ENDPOINTS[c][0],
+        "nym",
+        0,
+        reason === "mixnet-unavailable" ? "nym-off" : "error",
+      );
+      return { ok: false, reason };
     }
   }
 
@@ -706,6 +828,7 @@ function createZnsIdentity(deps) {
       // Registry viewing key only from built-in endpoints (like the treasury in
       // claimInfo): a custom resolver must not plant a key the user then trusts.
       if (epoch === resolverEpoch && ENDPOINTS[c].includes(endpoint)) rememberViewingKey(c, result);
+      recordQuery(c, "doctor-probe", "status", endpoint, "nym", rttMs, "ok");
       const out = { ok: true, endpoint, status: 200, rttMs };
       if (Number.isSafeInteger(result.synced_height) && result.synced_height >= 0) {
         out.syncedHeight = result.synced_height;
@@ -713,19 +836,40 @@ function createZnsIdentity(deps) {
       if (viewingKeys[c]) out.viewingKey = viewingKeys[c];
       return out;
     } catch (e) {
-      return { ok: false, endpoint: endpointsFor(c)[0], rttMs: safeRttMs(now() - started), error: e.reason || "network" };
+      const elapsed = safeRttMs(now() - started);
+      const error = e.reason || "network";
+      recordQuery(
+        c,
+        "doctor-probe",
+        "status",
+        endpointsFor(c)[0],
+        "nym",
+        elapsed,
+        error === "mixnet-unavailable" ? "nym-off" : "error",
+      );
+      return { ok: false, endpoint: endpointsFor(c)[0], rttMs: elapsed, error };
     }
   }
 
   // Reads local state only: opening the doctor must fire zero requests.
-  function getResolverConfig(chain) {
+  function getResolverConfig(chain, opts) {
     const c = chainOf(chain) || "main";
+    if (opts && typeof opts === "object" && opts.clearLog === true) {
+      for (let i = queryLog.length - 1; i >= 0; i -= 1) {
+        if (queryLog[i].chain === c) queryLog.splice(i, 1);
+      }
+    }
     const active = customResolver();
     return {
       chain: c,
       endpoints: endpointsFor(c).slice(),
       customUrl: active && active.chain === c ? active.url : null,
       viewingKey: viewingKeys[c],
+      recentQueries: queryLog
+        .filter((entry) => entry.chain === c)
+        .slice()
+        .reverse()
+        .map((entry) => ({ ...entry })),
     };
   }
 
@@ -813,7 +957,7 @@ function registerZnsIpc(ipcMain, zns) {
     zns.claimInfo(name, term, address, chain, opts),
   );
   ipcMain.handle("zns:doctorProbe", (_e, chain) => zns.doctorProbe(chain));
-  ipcMain.handle("zns:getResolverConfig", (_e, chain) => zns.getResolverConfig(chain));
+  ipcMain.handle("zns:getResolverConfig", (_e, chain, opts) => zns.getResolverConfig(chain, opts));
   ipcMain.handle("zns:setResolverUrl", (_e, url, chain) => zns.setResolverUrl(url, chain));
 }
 

@@ -10,6 +10,7 @@ import { useI18n } from "../../../i18n/i18n";
 import { clearZnsRendererCache, isBuiltinZnsEndpoint } from "../../../utils/zns";
 import { clearZnsReverseCache } from "../../../utils/znsReverse";
 import { useCopy } from "../../common/useCopy";
+import { useDiscreet } from "../../common/useDiscreet";
 import {
   DoctorDirect,
   DoctorRun,
@@ -61,7 +62,23 @@ type ZnsProbe = {
   error?: string;
 };
 
-type ResolverConfig = { chain: string; customUrl: string | null; viewingKey: string | null };
+type ZnsQueryEntry = {
+  at: number;
+  chain: string;
+  op: string;
+  target: string;
+  host: string;
+  route: "nym" | "clearnet";
+  rttMs: number;
+  outcome: string;
+};
+
+type ResolverConfig = {
+  chain: string;
+  customUrl: string | null;
+  viewingKey: string | null;
+  recentQueries?: ZnsQueryEntry[];
+};
 
 export type MixnetDoctorHandle = {
   probe: ZnsProbe | null;
@@ -256,11 +273,18 @@ export const DoctorTechnicalDetails = ({
 
 export function ResolverSettings({ chain, doctor }: { chain: string; doctor: MixnetDoctorHandle }) {
   const { t } = useI18n();
+  const { hide } = useDiscreet();
   const [config, setConfig] = useState<ResolverConfig | null>(null);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [error, setError] = useState("");
+  const [logOpen, setLogOpen] = useState(false);
+  const [queries, setQueries] = useState<ZnsQueryEntry[]>([]);
+  const [logBusy, setLogBusy] = useState(false);
+  const logBusyRef = useRef(false);
+  const [logError, setLogError] = useState("");
+  const chainGenRef = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -268,31 +292,83 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
       mounted.current = false;
     };
   }, []);
+  useEffect(() => {
+    chainGenRef.current += 1;
+    setConfig(null);
+    setUrl("");
+    setError("");
+    setLogOpen(false);
+    setQueries([]);
+    setLogError("");
+  }, [chain]);
   const { probe } = doctor;
   const key = probe ? probe.viewingKey : config?.viewingKey;
+
+  useEffect(() => {
+    if (!logOpen || !probe) return;
+    let cancelled = false;
+    const gen = chainGenRef.current;
+    (async () => {
+      try {
+        const saved: ResolverConfig = await ipcRenderer.invoke("zns:getResolverConfig", chain);
+        if (!cancelled && mounted.current && chainGenRef.current === gen && saved?.chain === chain) {
+          setQueries(Array.isArray(saved.recentQueries) ? saved.recentQueries : []);
+        }
+      } catch {
+        // Keep the last rendered RAM audit snapshot if refresh fails.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [probe, logOpen, chain]);
 
   async function edit() {
     if (busyRef.current) return;
     busyRef.current = true;
+    const gen = chainGenRef.current;
     setError("");
     setBusy(true);
     try {
       const saved: ResolverConfig = await ipcRenderer.invoke("zns:getResolverConfig", chain);
-      if (!mounted.current) return;
+      if (!mounted.current || chainGenRef.current !== gen) return;
       if (saved?.chain !== chain) throw new Error();
       setConfig(saved);
       setUrl(saved.customUrl ?? "");
     } catch {
-      if (mounted.current) setError(t("sybyr.doctor-err-read"));
+      if (mounted.current && chainGenRef.current === gen) setError(t("sybyr.doctor-err-read"));
     } finally {
       busyRef.current = false;
       if (mounted.current) setBusy(false);
     }
   }
 
+  async function loadLog(clear = false) {
+    if (logBusyRef.current) return;
+    logBusyRef.current = true;
+    const gen = chainGenRef.current;
+    setLogError("");
+    setLogBusy(true);
+    try {
+      const saved: ResolverConfig = clear
+        ? await ipcRenderer.invoke("zns:getResolverConfig", chain, { clearLog: true })
+        : await ipcRenderer.invoke("zns:getResolverConfig", chain);
+      if (!mounted.current || chainGenRef.current !== gen) return;
+      if (saved?.chain !== chain) throw new Error();
+      setQueries(Array.isArray(saved.recentQueries) ? saved.recentQueries : []);
+      setLogOpen(true);
+    } catch {
+      if (mounted.current && chainGenRef.current === gen) setLogError(t("sybyr.doctor-err-read"));
+    } finally {
+      logBusyRef.current = false;
+      if (mounted.current) setLogBusy(false);
+    }
+  }
+
   async function save(value: string | null) {
     if (busyRef.current) return;
     busyRef.current = true;
+    const gen = chainGenRef.current;
     setBusy(true);
     setError("");
     try {
@@ -301,12 +377,12 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
       // Always drop renderer caches once main persists the resolver change, even if the modal unmounts mid-flight.
       clearZnsRendererCache();
       clearZnsReverseCache();
-      if (!mounted.current) return;
+      if (!mounted.current || chainGenRef.current !== gen) return;
       doctor.clearProbe();
       setUrl(saved.customUrl ?? "");
       setConfig({ chain, customUrl: saved.customUrl, viewingKey: null });
     } catch {
-      if (mounted.current) setError(t("sybyr.doctor-err-save"));
+      if (mounted.current && chainGenRef.current === gen) setError(t("sybyr.doctor-err-save"));
     } finally {
       busyRef.current = false;
       if (mounted.current) setBusy(false);
@@ -314,6 +390,8 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
   }
 
   const canSave = !!config && !!url.trim() && !doctor.running && !busy && url.trim() !== config.customUrl;
+  const clearnetCount = queries.filter((q) => q.route === "clearnet").length;
+  const nymCount = queries.length - clearnetCount;
 
   return (
     <div className={styles.znsBlock}>
@@ -347,9 +425,18 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
         </details>
       )}
       {!config ? (
-        <div>
+        <div className={styles.doctorActions}>
           <Button variant="text" size="small" onClick={edit} busy={busy} disabled={doctor.running}>
             {t("sybyr.doctor-custom-btn")}
+          </Button>
+          <Button
+            variant="text"
+            size="small"
+            onClick={() => (logOpen ? setLogOpen(false) : void loadLog(false))}
+            busy={logBusy}
+            disabled={doctor.running}
+          >
+            {logOpen ? t("sybyr.doctor-log-hide") : t("sybyr.doctor-log-btn")}
           </Button>
         </div>
       ) : (
@@ -409,6 +496,73 @@ export function ResolverSettings({ chain, doctor }: { chain: string; doctor: Mix
       {error && (
         <div className={styles.bad} role="alert">
           {error}
+        </div>
+      )}
+      {logOpen && (
+        <div className={styles.queryLogPanel} data-testid="zns-query-log">
+          <div className={styles.queryLogHeader}>
+            <span className={clearnetCount > 0 ? styles.warn : styles.ok}>
+              {t("sybyr.doctor-log-summary", { nym: nymCount, clearnet: clearnetCount })}
+            </span>
+            <div className={styles.doctorActions}>
+              <Button
+                variant="text"
+                size="small"
+                busy={logBusy}
+                disabled={doctor.running}
+                onClick={() => void loadLog(false)}
+              >
+                {t("sybyr.doctor-log-refresh")}
+              </Button>
+              <Button
+                variant="text"
+                size="small"
+                busy={logBusy}
+                disabled={doctor.running || queries.length === 0}
+                onClick={() => void loadLog(true)}
+              >
+                {t("sybyr.doctor-log-clear")}
+              </Button>
+            </div>
+          </div>
+          {queries.length === 0 ? (
+            <div className={styles.muted}>{t("sybyr.doctor-log-empty")}</div>
+          ) : (
+            <ul className={styles.queryLogList}>
+              {queries.map((q, idx) => (
+                <li key={`${q.at}-${idx}`} className={styles.queryLogRow}>
+                  <span className={styles.queryLogMeta}>
+                    <span className={q.route === "clearnet" ? styles.warn : styles.ok}>
+                      {q.route === "clearnet" ? "clearnet" : "Nym"}
+                    </span>
+                    {" · "}
+                    <span>{q.op}</span>
+                    {q.target ? ` · ${hide(q.target)}` : ""}
+                  </span>
+                  <span className={styles.queryLogRight}>
+                    {q.host} · {q.rttMs} ms ·{" "}
+                    <span
+                      className={
+                        q.outcome === "ok" || q.outcome === "available"
+                          ? styles.ok
+                          : q.outcome === "not-found" || q.outcome === "taken"
+                            ? styles.muted
+                            : styles.bad
+                      }
+                    >
+                      {q.outcome}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className={styles.fine}>{t("sybyr.doctor-log-privacy")}</p>
+        </div>
+      )}
+      {logError && (
+        <div className={styles.bad} role="alert">
+          {logError}
         </div>
       )}
     </div>

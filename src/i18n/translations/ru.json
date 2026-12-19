@@ -1587,6 +1587,13 @@
     "send-check-name-nym": "Проверить имя .zcash через Nym",
     "send-reverse-none": "Зарегистрированное имя .zcash через Nym не найдено.",
     "send-reverse-nym-off": "Микснет Nym недоступен. Включите Nym, чтобы проверить этот адрес.",
-    "send-reverse-failed": "Не удалось подтвердить имя .zcash для этого адреса через Nym."
+    "send-reverse-failed": "Не удалось подтвердить имя .zcash для этого адреса через Nym.",
+    "doctor-log-btn": "Журнал Nym-запросов ZNS",
+    "doctor-log-hide": "Скрыть журнал",
+    "doctor-log-summary": "Nym: {nym} · Clearnet: {clearnet}",
+    "doctor-log-refresh": "Обновить",
+    "doctor-log-clear": "Очистить",
+    "doctor-log-empty": "В этой сессии исходящих ZNS-запросов ещё не было.",
+    "doctor-log-privacy": "Хранится только в ОЗУ (последние 50 запросов). Не сохраняется на диск и не попадает в отчёты."
   }
 }

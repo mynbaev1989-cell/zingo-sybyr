@@ -1218,6 +1218,81 @@ test("R11-01: Mainnet claimInfo marks name taken when secondary built-in indexer
   assert.strictEqual(prof.verdict, "verified-match");
 });
 
+test("R12-01: RAM-only Nym query audit log tracks outbound ops, masks long UAs, caps at 50, never touches store, and clears per chain", async () => {
+  assert.strictEqual(CHANNELS.length, 7);
+  const storeWrites = [];
+  const store = { get: () => null, set: (...args) => storeWrites.push(args) };
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const native = fakeNative({
+    post: (_url, body) => {
+      if (body.method === "status") return rpcOk({ synced_height: 3700000, treasury_address: UA_MAIN }, 120);
+      if (body.params && typeof body.params.query === "string" && body.params.query.startsWith("u")) {
+        return rpcOk([{ name: "zechariah", address: body.params.query }], 210);
+      }
+      return rpcOk({ name: body.params.query, address: body.params.query.startsWith("t") ? UA_TEST : UA_MAIN }, 180);
+    },
+    bytes: (url) => {
+      if (url.includes("/api/lookup/")) {
+        return {
+          status: 200,
+          content_type: "application/json",
+          rtt_ms: 260,
+          body_base64: Buffer.from(
+            JSON.stringify({
+              username: "zechariah",
+              address: UA_MAIN,
+              address_verified: true,
+              zns_active: true,
+              profile_image_url: "https://zcash.me/avatars/zechariah.png",
+            }),
+          ).toString("base64"),
+        };
+      }
+      return {
+        status: 200,
+        content_type: "image/png",
+        rtt_ms: 95,
+        body_base64: pngBytes.toString("base64"),
+      };
+    },
+  });
+  const { zns } = make(native, { store });
+
+  await zns.resolve("zechariah", "main");
+  await zns.resolve("zechariah", "main"); // RAM cache hit must not add a duplicate outbound log row
+  await zns.reverse([UA_MAIN], "main");
+  await zns.profile("zechariah", "main", { znsAddress: UA_MAIN });
+  await zns.doctorProbe("main");
+  await zns.resolve("tname", "test");
+
+  const mainLog = zns.getResolverConfig("main").recentQueries;
+  assert.strictEqual(mainLog.length, 5);
+  assert.deepStrictEqual(
+    mainLog.map((q) => q.op),
+    ["doctor-probe", "profile", "avatar", "reverse", "resolve"],
+  );
+  assert.strictEqual(mainLog.every((q) => q.route === "nym" && q.chain === "main"), true);
+  const reverseRow = mainLog.find((q) => q.op === "reverse");
+  assert.ok(reverseRow.target.includes("…") && reverseRow.target.length < UA_MAIN.length);
+  assert.strictEqual(storeWrites.length, 0);
+
+  // IPC handler forwards clearLog option without adding a new IPC channel
+  const handlers = {};
+  registerZnsIpc({ handle: (ch, fn) => (handlers[ch] = fn) }, zns);
+  const cleared = handlers["zns:getResolverConfig"]({}, "main", { clearLog: true });
+  assert.strictEqual(cleared.recentQueries.length, 0);
+  assert.strictEqual(zns.getResolverConfig("test").recentQueries.length, 1);
+
+  // Bounded ring buffer caps at 50 entries
+  for (let i = 0; i < 55; i += 1) {
+    await zns.resolve(`user${i}`, "main", { fresh: true });
+  }
+  const capped = zns.getResolverConfig("main").recentQueries;
+  assert.strictEqual(capped.length, 50);
+  assert.strictEqual(capped[0].target, "user54.zcash");
+  assert.strictEqual(storeWrites.length, 0);
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

@@ -215,3 +215,93 @@ test("localizes DoctorTechnicalDetails modal chrome and privacy note in Russian"
   expect(screen.getByRole("button", { name: "Скопировать отчёт" })).toBeInTheDocument();
   expect(screen.getByText(/Отчёт содержит серверы, время и ошибки/)).toBeInTheDocument();
 });
+
+test("Nym ZNS query log is opt-in, renders route summary, clears on demand, and never leaks into copied reports", async () => {
+  const invoke = (ipcRenderer.invoke as jest.Mock)
+    .mockResolvedValueOnce({
+      chain: "main",
+      customUrl: null,
+      viewingKey: null,
+      recentQueries: [
+        {
+          at: 1_800_000_002_000,
+          chain: "main",
+          op: "profile",
+          target: "zechariah.zcash",
+          host: "zcash.me",
+          route: "nym",
+          rttMs: 412,
+          outcome: "ok",
+        },
+        {
+          at: 1_800_000_001_000,
+          chain: "main",
+          op: "resolve",
+          target: "zechariah.zcash",
+          host: "main.zcashnames.com",
+          route: "nym",
+          rttMs: 280,
+          outcome: "ok",
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ chain: "main", customUrl: null, viewingKey: null, recentQueries: [] });
+
+  show();
+  await screen.findByText("Connected");
+  expect(invoke).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Nym ZNS query log" }));
+  const panel = await screen.findByTestId("zns-query-log");
+  expect(invoke).toHaveBeenCalledWith("zns:getResolverConfig", "main");
+  expect(within(panel).getByText("Nym: 2 · Clearnet: 0")).toBeInTheDocument();
+  expect(within(panel).getAllByText(/zechariah\.zcash/)).toHaveLength(2);
+  expect(within(panel).getByText(/main\.zcashnames\.com · 280 ms/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Copy report" }));
+  expect((clipboard.writeText as jest.Mock).mock.calls[0][0]).not.toContain("zechariah.zcash");
+
+  fireEvent.click(within(panel).getByRole("button", { name: "Clear log" }));
+  expect(await within(panel).findByText("No outbound ZNS queries in this session yet.")).toBeInTheDocument();
+  expect(invoke).toHaveBeenLastCalledWith("zns:getResolverConfig", "main", { clearLog: true });
+});
+
+test("Nym ZNS query log masks queried names in Discreet Mode and localizes in Russian", async () => {
+  (ipcRenderer.invoke as jest.Mock).mockResolvedValueOnce({
+    chain: "main",
+    customUrl: null,
+    viewingKey: null,
+    recentQueries: [
+      {
+        at: 1_800_000_003_000,
+        chain: "main",
+        op: "resolve",
+        target: "almatymeetup.zcash",
+        host: "main.zcashnames.com",
+        route: "nym",
+        rttMs: 310,
+        outcome: "ok",
+      },
+    ],
+  });
+
+  render(
+    <StaticI18n language="ru">
+      <MixnetModal modalIsOpen closeModal={jest.fn()} />
+    </StaticI18n>,
+    {
+      contextOverrides: {
+        mixnetView: deriveMixnetView({ mode: "ready" }),
+        currentWallet: wallet as never,
+        discreet: true,
+      },
+    },
+  );
+  await screen.findByText("Connected");
+
+  fireEvent.click(screen.getByRole("button", { name: "Журнал Nym-запросов ZNS" }));
+  const panel = await screen.findByTestId("zns-query-log");
+  expect(within(panel).queryByText(/almatymeetup\.zcash/)).toBeNull();
+  expect(within(panel).getByText(/••••/)).toBeInTheDocument();
+  expect(within(panel).getByText(/Хранится только в ОЗУ/)).toBeInTheDocument();
+});
