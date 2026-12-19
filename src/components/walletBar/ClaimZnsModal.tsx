@@ -252,7 +252,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
               checked={rename}
               disabled={busy}
               onChange={(e) => setRename(e.target.checked)}
-              label={<>Use {alias} as my wallet name</>}
+              label={<span style={{ overflowWrap: "anywhere" }}>Use {alias} as my wallet name</span>}
             />
             {error && <AlertBanner tone="warning">{error}</AlertBanner>}
           </>
@@ -357,7 +357,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
             <Checkbox
               checked={rename}
               onChange={(e) => setRename(e.target.checked)}
-              label={<>Use {name}.zcash as my wallet name</>}
+              label={<span style={{ overflowWrap: "anywhere" }}>Use {name}.zcash as my wallet name</span>}
             />
           </div>
           <p style={{ margin: "4px 0 0", fontSize: "var(--text-xs)", color: "var(--fg-muted)" }}>
