@@ -37,6 +37,7 @@ const UA_RE = { main: /^u1[02-9ac-hj-np-z]{10,1024}$/, test: /^utest1[02-9ac-hj-
 const TERM_RE = /^(?:[1-5]y|forever)$/;
 
 const REQUEST_TIMEOUT_MS = 15000;
+const HEDGED_RETRY_MS = 4000;
 const RESOLVE_TTL_MS = 5 * 60 * 1000;
 const REVERSE_TTL_MS = 10 * 60 * 1000;
 const RESOLVE_CACHE_MAX = 500;
@@ -242,6 +243,7 @@ function createZnsIdentity(deps) {
     randomInt = (max) => crypto.randomInt(max),
     now = () => Date.now(),
     verifyProof = defaultVerifyProof,
+    hedgedRetryMs = HEDGED_RETRY_MS,
   } = deps;
 
   const resolveCache = new Map();
@@ -387,6 +389,69 @@ function createZnsIdentity(deps) {
     }
   }
 
+  // Hedge a stalled Nym exit after `hedgedRetryMs` via a second fresh exit (Nym-only,
+  // never clearnet). Fast errors (SenderExposed, allowlist) clear the timer immediately.
+  function callWithNymHedge(fn) {
+    if (!(typeof hedgedRetryMs === "number" && Number.isFinite(hedgedRetryMs) && hedgedRetryMs > 0)) {
+      return fn();
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let hedgeStarted = false;
+      let firstRejected = false;
+      let secondRejected = false;
+      let firstError = null;
+      let timer = null;
+
+      const clearTimer = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
+
+      const succeed = (value) => {
+        clearTimer();
+        if (!settled) {
+          settled = true;
+          resolve(value);
+        }
+      };
+
+      const fail = (err) => {
+        clearTimer();
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      };
+
+      timer = setTimeout(() => {
+        timer = null;
+        if (settled) return;
+        hedgeStarted = true;
+        Promise.resolve()
+          .then(fn)
+          .then(succeed, (secondErr) => {
+            secondRejected = true;
+            if (firstRejected || isMixnetUnavailable(secondErr)) {
+              fail(firstError ?? secondErr);
+            }
+          });
+      }, hedgedRetryMs);
+
+      Promise.resolve()
+        .then(fn)
+        .then(succeed, (err) => {
+          firstRejected = true;
+          firstError = err;
+          if (!hedgeStarted || secondRejected) {
+            fail(err);
+          }
+        });
+    });
+  }
+
   // One JSON-RPC POST. Nym first; clearnet only on explicit opt-in.
   async function postJson(url, payload, opts) {
     const body = JSON.stringify(payload);
@@ -397,7 +462,14 @@ function createZnsIdentity(deps) {
         await nativeCall("set_zns_custom_host", new URL(url).hostname);
         if (customResolver() !== active) throw new ZnsError("network", "resolver changed");
       }
-      const raw = JSON.parse(await nativeCall("mixnet_post", url, body, "application/json", REQUEST_TIMEOUT_MS));
+      const raw = JSON.parse(
+        await callWithNymHedge(() => {
+          if (active && url === active.url && customResolver() !== active) {
+            throw new ZnsError("network", "resolver changed");
+          }
+          return nativeCall("mixnet_post", url, body, "application/json", REQUEST_TIMEOUT_MS);
+        }),
+      );
       res = { status: raw.status, body: Buffer.from(String(raw.body ?? ""), "utf8"), rttMs: raw.rtt_ms, route: "nym" };
     } catch (e) {
       const unavailable =
@@ -454,7 +526,9 @@ function createZnsIdentity(deps) {
 
   async function getBytes(url, maxBytes, opts) {
     try {
-      const raw = JSON.parse(await nativeCall("mixnet_fetch_bytes", url, maxBytes, REQUEST_TIMEOUT_MS));
+      const raw = JSON.parse(
+        await callWithNymHedge(() => nativeCall("mixnet_fetch_bytes", url, maxBytes, REQUEST_TIMEOUT_MS)),
+      );
       const body = Buffer.from(String(raw.body_base64 ?? ""), "base64");
       if (body.length > maxBytes) throw new ZnsError("network", "response too large");
       return { status: raw.status, body, rttMs: safeRttMs(raw.rtt_ms), route: "nym" };

@@ -1340,6 +1340,157 @@ test("R12-02: failed allowClearnet requests and mixed-route peer cross-checks re
   assert.strictEqual(mixed.zns.getResolverConfig("main").recentQueries[0].route, "clearnet");
 });
 
+test("R13-01: Nym-only hedged retry rescues stalled exits on POST and GET without clearnet fallback or duplicate query logs", async () => {
+  let fastPostCalls = 0;
+  let clearnetCalls = 0;
+  const fast = make(
+    {
+      mixnet_post: async () => {
+        fastPostCalls += 1;
+        return JSON.stringify(rpcOk({ name: "alice", address: UA_MAIN }, 12));
+      },
+    },
+    {
+      hedgedRetryMs: 40,
+      clearnetFetch: async () => {
+        clearnetCalls += 1;
+        throw new Error("forbidden");
+      },
+    },
+  );
+  const fastRes = await fast.zns.resolve("alice", "main");
+  assert.strictEqual(fastRes.ok, true);
+  assert.strictEqual(fastRes.route, "nym");
+  await new Promise((r) => setTimeout(r, 60));
+  assert.strictEqual(fastPostCalls, 1, "fast Nym response must not fire a hedge call");
+
+  // Stalled primary exit on POST -> second fresh Nym exit wins cleanly
+  let stalledPostCalls = 0;
+  let releaseFirstPost;
+  const stalledPost = make(
+    {
+      mixnet_post: () => {
+        stalledPostCalls += 1;
+        if (stalledPostCalls === 1) {
+          return new Promise((resolve) => {
+            releaseFirstPost = () => resolve(JSON.stringify(rpcOk({ name: "alice", address: UA_MAIN }, 999)));
+          });
+        }
+        return Promise.resolve(JSON.stringify(rpcOk({ name: "alice", address: UA_MAIN }, 55)));
+      },
+    },
+    {
+      hedgedRetryMs: 25,
+      clearnetFetch: async () => {
+        clearnetCalls += 1;
+        throw new Error("forbidden");
+      },
+    },
+  );
+  const postRes = await stalledPost.zns.resolve("alice", "main");
+  assert.strictEqual(postRes.ok, true);
+  assert.strictEqual(postRes.route, "nym");
+  assert.strictEqual(postRes.rttMs, 55);
+  assert.strictEqual(stalledPostCalls, 2);
+  assert.strictEqual(stalledPost.zns.getResolverConfig("main").recentQueries.length, 1);
+  if (releaseFirstPost) releaseFirstPost();
+
+  // Stalled primary exit on GET (profile JSON + avatar bytes) -> second fresh Nym exit wins cleanly
+  let getCalls = 0;
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const stalledGet = make(
+    {
+      mixnet_fetch_bytes: (url) => {
+        getCalls += 1;
+        if (url.includes("/api/lookup/")) {
+          if (getCalls === 1) {
+            return new Promise(() => {}); // hangs past hedge window
+          }
+          return Promise.resolve(
+            JSON.stringify({
+              status: 200,
+              rtt_ms: 42,
+              body_base64: Buffer.from(
+                JSON.stringify({
+                  username: "zechariah",
+                  display_name: "Zechariah",
+                  address: UA_MAIN,
+                  address_verified: true,
+                  profile_image_url: "https://fpwrazvgrmatlajjzdiq.supabase.co/storage/v1/object/public/a.png",
+                }),
+              ).toString("base64"),
+            }),
+          );
+        }
+        return Promise.resolve(JSON.stringify({ status: 200, rtt_ms: 33, body_base64: pngBytes.toString("base64") }));
+      },
+    },
+    {
+      hedgedRetryMs: 25,
+      clearnetFetch: async () => {
+        clearnetCalls += 1;
+        throw new Error("forbidden");
+      },
+    },
+  );
+  const profRes = await stalledGet.zns.profile("zechariah", "main", { expectedAddress: UA_MAIN });
+  assert.strictEqual(profRes.ok, true);
+  assert.strictEqual(profRes.route, "nym");
+  assert.strictEqual(profRes.profile.avatarDataUri.startsWith("data:image/png;base64,"), true);
+  assert.strictEqual(clearnetCalls, 0, "hedging must remain strictly Nym-only");
+});
+
+test("R13-02: fast SenderExposed fails immediately without waiting for hedge timer, and double-failure propagates cleanly", async () => {
+  let calls = 0;
+  let clearnetCalls = 0;
+  const t0 = Date.now();
+  const offline = make(
+    {
+      mixnet_post: async () => {
+        calls += 1;
+        throw new Error("SenderExposed");
+      },
+    },
+    {
+      hedgedRetryMs: 2000,
+      clearnetFetch: async () => {
+        clearnetCalls += 1;
+        throw new Error("forbidden");
+      },
+    },
+  );
+  const offRes = await offline.zns.resolve("alice", "main");
+  const elapsed = Date.now() - t0;
+  assert.strictEqual(offRes.ok, false);
+  assert.strictEqual(offRes.reason, "mixnet-unavailable");
+  assert.strictEqual(calls, 1, "fast SenderExposed must not fire a hedged retry");
+  assert.ok(elapsed < 500, `expected immediate fail-fast, got ${elapsed}ms`);
+  assert.strictEqual(clearnetCalls, 0);
+
+  // Both hedged attempts fail on one endpoint -> cleanly fails over / returns network error without clearnet
+  let bothCalls = 0;
+  const bothFail = make(
+    {
+      mixnet_post: () => {
+        bothCalls += 1;
+        return new Promise((_, reject) => setTimeout(() => reject(new Error("exit timeout")), 45));
+      },
+    },
+    {
+      hedgedRetryMs: 15,
+      clearnetFetch: async () => {
+        clearnetCalls += 1;
+        throw new Error("forbidden");
+      },
+    },
+  );
+  const failRes = await bothFail.zns.resolve("alice", "test");
+  assert.strictEqual(failRes.ok, false);
+  assert.strictEqual(failRes.reason, "network");
+  assert.strictEqual(bothCalls, 2);
+  assert.strictEqual(clearnetCalls, 0);
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

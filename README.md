@@ -32,7 +32,7 @@ After installing dependencies with `yarn setup`:
 yarn sybyr:verify
 ```
 
-Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, offline sample consistency checks, preload boundary verification, a 28-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **51** Electron main security tests, and **34** Jest suites (**624** tests, including `src/theme/tokens.test.ts`, `src/i18n/I18nProvider.test.tsx`, `src/utils/spoofShield.test.ts`, and `ToAddrBox.test.tsx`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. The default command excludes native and live checks. Add `--e2e` for offline native checks or `--live` for both. Each requires SES and a matching `src/native.node` addon.
+Expected output: `ALL SYBYR VERIFICATION GATES PASSED.` This runs deterministic vector SHA-256 and production conformance checks, offline sample consistency checks, preload boundary verification, a 28-file renderer `no-fetch` scan, an exact upstream LavaMoat policy SHA-256 check (`0 diff`), Electron main ESLint, **53** Electron main security tests, and **34** Jest suites (**624** tests, including `src/theme/tokens.test.ts`, `src/i18n/I18nProvider.test.tsx`, `src/utils/spoofShield.test.ts`, and `ToAddrBox.test.tsx`). On a fresh clone, the script initializes the gitignored SwapKit placeholder file automatically without touching tracked files. The default command excludes native and live checks. Add `--e2e` for offline native checks or `--live` for both. Each requires SES and a matching `src/native.node` addon.
 
 ### Key engineering artifacts
 
@@ -118,7 +118,7 @@ In upstream Zingo PC (`70630d68`), the embedded mixnet from PR #531 handled broa
 
 ### What changed across the stack
 
-1. **Network transport.** [The zingolib fork](https://github.com/mynbaev1989-cell/zingolib/tree/feat/mixnet-post) adds `NetworkAccess::post_with_timeout` and `get_with_timeout`. The Neon bridge restricts HTTPS hosts and drops the wallet read guard before waiting for network replies (`F-02`, `F-03`). The fork also changes DNS server ordering on Windows (`F-07`).
+1. **Network transport.** [The zingolib fork](https://github.com/mynbaev1989-cell/zingolib/tree/feat/mixnet-post) adds `NetworkAccess::post_with_timeout` and `get_with_timeout`. The Neon bridge restricts HTTPS hosts and drops the wallet read guard before waiting for network replies (`F-02`, `F-03`). `public/znsIdentity.js` adds a Nym-only 4-second hedged exit retry (`callWithNymHedge`) so a stalled Nym exit races a second fresh exit without ever falling back to clearnet, while fast errors (`SenderExposed`, allowlist) fail immediately. The fork also changes DNS server ordering on Windows (`F-07`).
 2. **Recipient verification and 3-layer Sybyr Spoof Shield (Send and QuickSend):** Fetches `zcash.me/api/lookup/<name>` and recipient avatars (`*.supabase.co` / `*.zcash.me`) inside Rust over Nym (`PNG`/`JPEG`/`WebP` magic-byte checked `<= 256 KiB`, SVG rejected, `F-05`). Offers an opt-in **Check `.zcash` name via Nym** button when a user pastes a raw shielded Unified Address (zero passive queries, requires bidirectional reverse + fresh forward Nym match before attaching the name and loading the profile card without modifying the pasted address). Blocks Cyrillic, Greek, Bidi-isolate, and invisible-character spoofs (`zеchariah.zcash`, `\uFEFFalice.zcash`) locally before IPC, validates strict Merkle proof shapes (`F-08`), locks `SendConfirmModal` on ZNS vs Zcash.me address mismatches (`Attack A3`) or unreachable pre-send ZNS rechecks (`unchecked`), closes review immediately if an external `zcash:` URI mutates recipients mid-review, and runs local zero-network HRP-aware 5+5 address-poisoning detection, 1-edit ZNS typosquatting alerts against saved contacts, and prior-payment history (`src/utils/spoofShield.ts`). ZNS remains the payment address source of truth.
 3. **Private reverse lookup, History search, Dashboard display, Discreet Mode, and opt-in shielded Reply-To:** Opening History, Dashboard, or Messages starts no ZNS queries. Clicking **Resolve names via Nym** queries only external `sent` Unified Addresses (excluding wallet-owned UAs checked locally via `check_my_address` and all transparent `t`-addresses) in shuffled order with `150` to `450 ms` random jitter (`Attack A5`), enables searching History by resolved `.zcash` names, displays already-resolved names in Dashboard `RecentTransfers` with zero passive lookups, and masks resolved ZNS rows while Discreet Mode is active. `SendConfirmModal` offers opt-in `sybyr:<name>` Reply-To memos (disabled on `ZNS:` protocol memos and transparent/Deshielded outputs) with on-demand Nym verification in Messages.
 4. **One-tap ZNS Address Book refresh:** Re-checks saved `.zcash`/`.zec` contacts over Nym with shuffle + jitter, rejects cross-chain or clearnet answers, and shows a reviewable diff modal before saving changes.
@@ -157,7 +157,23 @@ In upstream Zingo PC (`70630d68`), the embedded mixnet from PR #531 handled broa
 
 ## 4. Installation
 
-### Prerequisites
+### Pre-built unsigned demo packages (fastest way to test)
+
+Cross-platform isolated builds (`Zingo Sybyr`, app ID `io.github.mynbaev1989.zingo-sybyr`, keeping wallets and settings separate from any existing Zingo PC install) are built by `.github/workflows/sybyr-release.yml` and attached to [GitHub Releases](https://github.com/mynbaev1989-cell/zingo-sybyr/releases) alongside `sybyr-verification-build-weekend-2026.zip` and `SHA256SUMS.txt`:
+
+| Platform | Package | How to run (unsigned demo build) |
+|---|---|---|
+| **Windows 10/11 (x64)** | `zingo-sybyr-windows-x64.zip` | Unzip and launch `Zingo Sybyr.exe` (SmartScreen: **More info** -> **Run anyway**) |
+| **macOS Apple Silicon (arm64)** | `zingo-sybyr-mac-arm64.dmg` | Drag to `Applications`, then run `xattr -dr com.apple.quarantine "/Applications/Zingo Sybyr.app"` and open |
+| **Linux (x64, Ubuntu 22.04+)** | `zingo-sybyr-x86_64.AppImage` | `chmod +x zingo-sybyr-x86_64.AppImage && ./zingo-sybyr-x86_64.AppImage --appimage-extract-and-run` |
+
+**60-second zero-funds judge walkthrough:**
+1. Launch **Zingo Sybyr**, create a new **Mainnet** wallet, and wait for the sidebar badge to show **Mixnet ready**.
+2. Open **Send** and type `zechariah.zcash` to see live Nym 4.0 resolution, the verified Zcash.me profile card, and the 30 KB JPEG avatar fetched inside Rust over Nym.
+3. Paste `zеchariah.zcash` (Cyrillic `е`) into the recipient field to verify local **Sybyr Spoof Shield** blocks it with zero network calls.
+4. Open **Settings -> Manage Nym -> Mixnet Doctor** and click **Show query log** to inspect the RAM-only outbound Nym audit log (`0` clearnet calls).
+
+### Build from source: prerequisites
 
 * **Node.js** 22 or 24 and **Yarn** `1.22.22`
 * **Rust** (stable), **CMake** and a C/C++ toolchain for `yarn neon`. Focused verification works without the native addon. The production build, full Jest suite and native E2E require `src/native.node`.

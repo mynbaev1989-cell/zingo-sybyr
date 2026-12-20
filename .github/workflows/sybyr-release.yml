@@ -170,8 +170,31 @@ jobs:
           if [ "$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null || true)" = "true" ]; then
             gh release delete "$TAG" --yes
           fi
+          node -e '
+            const fs = require("fs");
+            const sha = process.env.GITHUB_SHA || "";
+            const notes = [
+              `Isolated cross-platform **Zingo Sybyr** builds for Zcash Build Weekend Kazakhstan 2026 (Category II: Identity, Access & Communication + Zingo x ZNS Challenge), built directly from commit \`${sha}\`. Not an official Zingo Labs release.`,
+              "",
+              "| Platform | Package | How to open (unsigned demo build) |",
+              "|---|---|---|",
+              "| **Windows 10/11 (x64)** | `zingo-sybyr-windows-x64.zip` | Unzip and run `Zingo Sybyr.exe` (SmartScreen: **More info** -> **Run anyway**) |",
+              "| **macOS Apple Silicon (arm64)** | `zingo-sybyr-mac-arm64.dmg` | Drag to Applications, then run `xattr -dr com.apple.quarantine \"/Applications/Zingo Sybyr.app\"` |",
+              "| **Linux (x64, Ubuntu 22.04+)** | `zingo-sybyr-x86_64.AppImage` | `chmod +x zingo-sybyr-x86_64.AppImage && ./zingo-sybyr-x86_64.AppImage --appimage-extract-and-run` |",
+              "| **Verification bundle** | `sybyr-verification-build-weekend-2026.zip` | Docs, Threat Model, Measurements, `zcashname-sdk` Advisory, and `LICENSE` |",
+              "",
+              "**Try in 60 seconds with zero funds:**",
+              "1. Launch **Zingo Sybyr** (keeps wallets separate from any existing Zingo PC install), create a **Mainnet** wallet, and wait for **Mixnet ready**.",
+              "2. Open **Send** and type `zechariah.zcash` to see live Nym 4.0 lookup, verified Zcash.me profile, and avatar fetched inside Rust over Nym.",
+              "3. Paste `z\u0435chariah.zcash` (Cyrillic e) to confirm local **Sybyr Spoof Shield** blocks it with zero network calls.",
+              "4. Open **Settings -> Manage Nym -> Mixnet Doctor -> Show query log** to inspect the RAM-only outbound Nym audit log (`0` clearnet calls).",
+              "",
+              "Verify downloads against `SHA256SUMS.txt`.",
+            ].join("\n");
+            fs.writeFileSync(process.argv[1], notes + "\n");
+          ' "$RUNNER_TEMP/release-notes.md"
           gh release create "$TAG" release-assets/* \
             --draft \
             --target "$GITHUB_SHA" \
             --title "Zingo Sybyr — ${TAG}" \
-            --notes "Isolated cross-platform Zingo Sybyr builds (Windows x64 ZIP, Linux x64 AppImage, macOS arm64 ad-hoc signed DMG), verification bundle, and SHA256SUMS.txt built directly from commit ${GITHUB_SHA}."
+            --notes-file "$RUNNER_TEMP/release-notes.md"
