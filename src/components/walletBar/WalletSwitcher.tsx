@@ -26,7 +26,7 @@ import { useI18n } from "../../i18n/i18n";
 import routes from "../../constants/routes.json";
 import Avatar from "../ui/Avatar";
 import Icon from "../ui/Icon";
-import ClaimZnsModal, { type PendingClaim } from "./ClaimZnsModal";
+import ClaimZnsModal, { loadPendingClaim, savePendingClaim, type PendingClaim } from "./ClaimZnsModal";
 import RenameWalletModal from "./RenameWalletModal";
 import { runAfterSwitch, runMenuAction, WalletAction } from "../sideBar/menuBridge";
 import styles from "./WalletSwitcher.module.css";
@@ -80,9 +80,13 @@ const WalletSwitcher = ({
     currentWallet.creationType !== CreationTypeEnum.Ufvk &&
     (currentWallet.chain_name === ServerChainNameEnum.mainChainName ||
       currentWallet.chain_name === ServerChainNameEnum.testChainName);
+  const updatePending = (next: PendingClaim | null) => {
+    setPending(next);
+    if (currentWallet?.id) savePendingClaim(currentWallet.id, currentWallet.chain_name, next);
+  };
   useEffect(() => {
     setClaimOpen(false);
-    setPending(null);
+    setPending(canClaim && currentWallet?.id ? loadPendingClaim(currentWallet.id, currentWallet.chain_name) : null);
   }, [currentWallet?.id, currentWallet?.chain_name, canClaim]);
   const [renaming, setRenaming] = useState<WalletType | null>(null);
 
@@ -346,7 +350,7 @@ const WalletSwitcher = ({
           currentWallet={currentWallet}
           renameWallet={renameWallet}
           pending={pending}
-          setPending={setPending}
+          setPending={updatePending}
           onClose={() => setClaimOpen(false)}
         />
       )}

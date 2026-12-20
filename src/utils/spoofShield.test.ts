@@ -5,7 +5,7 @@ import {
   ValueTransferKindEnum,
   ValueTransferStatusEnum,
 } from "../components/appstate";
-import { detectAddressPoisoning, summarizePriorPayments } from "./spoofShield";
+import { detectAddressPoisoning, detectNameTyposquat, summarizePriorPayments } from "./spoofShield";
 
 const MAIN = ServerChainNameEnum.mainChainName;
 const TEST = ServerChainNameEnum.testChainName;
@@ -101,5 +101,27 @@ describe("Sybyr Spoof Shield Layer 3 (local prior-payment memory & address poiso
       label: "Vault",
       source: "contact",
     });
+  });
+
+  it("detects 1-edit ZNS typosquatting (substitution, deletion, insertion, transposition) locally without false positives", () => {
+    const saved = new AddressBookEntryClass("Almaty Meetup", aliceUa, MAIN, "ZEC", "almatymeetup.zcash");
+    const shortContact = new AddressBookEntryClass("Bob", testUaA, MAIN, "ZEC", "bob.zcash");
+    const otherAddr = "u1different00000000000000000000000000000000000000";
+
+    // Substitution, deletion, insertion, adjacent swap -> all caught
+    expect(detectNameTyposquat("almatymeetvp.zcash", otherAddr, [saved], MAIN)).toEqual({
+      typedAlias: "almatymeetvp.zcash",
+      knownAlias: "almatymeetup.zcash",
+      label: "Almaty Meetup",
+    });
+    expect(detectNameTyposquat("almatymeetp.zcash", otherAddr, [saved], MAIN)?.knownAlias).toBe("almatymeetup.zcash");
+    expect(detectNameTyposquat("almatymeetupp.zcash", otherAddr, [saved], MAIN)?.knownAlias).toBe("almatymeetup.zcash");
+    expect(detectNameTyposquat("almatymeeutp.zcash", otherAddr, [saved], MAIN)?.knownAlias).toBe("almatymeetup.zcash");
+
+    // Exact match, same destination address, short names (<4 chars), or 2+ edits -> no false alarm
+    expect(detectNameTyposquat("almatymeetup.zcash", otherAddr, [saved], MAIN)).toBeNull();
+    expect(detectNameTyposquat("almatymeetvp.zcash", aliceUa, [saved], MAIN)).toBeNull();
+    expect(detectNameTyposquat("rob.zcash", otherAddr, [shortContact], MAIN)).toBeNull();
+    expect(detectNameTyposquat("almatyxxxxxx.zcash", otherAddr, [saved], MAIN)).toBeNull();
   });
 });

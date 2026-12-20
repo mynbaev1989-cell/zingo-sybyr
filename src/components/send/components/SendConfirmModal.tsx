@@ -22,8 +22,10 @@ import {
 import {
   canonicalZcashAddress,
   detectAddressPoisoning,
+  detectNameTyposquat,
   summarizePriorPayments,
   type AddressPoisoningMatch,
+  type NameTyposquatMatch,
   type PriorPaymentSummary,
 } from "../../../utils/spoofShield";
 import routes from "../../../constants/routes.json";
@@ -675,6 +677,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
               znsCheck={znsChecks[toaddr.id]}
               priorPayments={summarizePriorPayments(toaddr.to, valueTransfers)}
               poisoningMatch={detectAddressPoisoning(toaddr.to, addressBook, valueTransfers, currentChainName)}
+              typosquatMatch={detectNameTyposquat(toaddr.znsAlias || nameOf(toaddr), toaddr.to, addressBook, currentChainName)}
             />
           ))}
         </div>
@@ -948,6 +951,8 @@ type RecipientSummaryProps = {
   priorPayments?: PriorPaymentSummary;
   /** Local address-poisoning lookalike match against contacts or history (zero network calls). */
   poisoningMatch?: AddressPoisoningMatch | null;
+  /** Local 1-edit ZNS typosquatting match against saved ZNS contacts (zero network calls). */
+  typosquatMatch?: NameTyposquatMatch | null;
 };
 
 const RecipientSummary: React.FC<RecipientSummaryProps> = ({
@@ -960,6 +965,7 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
   znsCheck,
   priorPayments,
   poisoningMatch,
+  typosquatMatch,
 }) => {
   const { t, language } = useI18n();
   // One press reveals the whole address and copies it, the gesture the
@@ -1026,6 +1032,15 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
             target: poisoningMatch.label
               ? `${poisoningMatch.label} (${Utils.trimToSmall(poisoningMatch.address, 9)})`
               : Utils.trimToSmall(poisoningMatch.address, 9),
+          })}
+        </div>
+      )}
+
+      {typosquatMatch && (
+        <div className={styles.znsCloneWarning} role="alert">
+          {t("sybyr.confirm-typosquat", {
+            typed: typosquatMatch.typedAlias,
+            known: typosquatMatch.knownAlias,
           })}
         </div>
       )}

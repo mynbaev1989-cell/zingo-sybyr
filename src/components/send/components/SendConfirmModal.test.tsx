@@ -1021,6 +1021,30 @@ describe("SendConfirmModal with several recipients", () => {
     expect(screen.queryByText(/alice\.zcash/)).not.toBeInTheDocument();
     expect(screen.getByText("Invoice #42")).toBeInTheDocument();
   });
+
+  it("warns when a recipient ZNS name is 1 character away from a saved ZNS contact", () => {
+    const saved = new AddressBookEntryClass(
+      "Zechariah",
+      "u1legitzechariah0000000000000000000000000000000000",
+      ServerChainNameEnum.mainChainName,
+      "ZEC",
+      "zechariah.zcash",
+    );
+    render(
+      <SendConfirmModal
+        {...makeProps({
+          toaddr: {
+            to: "u1lookalikeother0000000000000000000000000000000000",
+            znsAlias: "zecharia.zcash",
+          },
+        })}
+      />,
+      { contextOverrides: { currentWallet: mainnetWallet, addressBook: [saved] } },
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Similar ZNS name warning: zecharia\.zcash is one character away from your saved contact zechariah\.zcash/i,
+    );
+  });
 });
 
 describe("worstPrivacyLevel", () => {

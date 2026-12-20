@@ -6,6 +6,14 @@ import {
   ValueTransferStatusEnum,
 } from "../components/appstate";
 
+const ZNS_ALIAS_RE = /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i;
+
+function extractZnsName(raw?: string | null): string | null {
+  if (!raw) return null;
+  const match = ZNS_ALIAS_RE.exec(raw.trim());
+  return match ? match[1].toLowerCase() : null;
+}
+
 export type PriorPaymentSummary = {
   /** Number of distinct prior non-failed outgoing transactions to this address. */
   count: number;
@@ -19,6 +27,15 @@ export type AddressPoisoningMatch = {
   /** Contact label if matched against the Address Book. */
   label?: string;
   source: "contact" | "history";
+};
+
+export type NameTyposquatMatch = {
+  /** The ZNS alias currently being paid. */
+  typedAlias: string;
+  /** The known saved ZNS contact alias that is 1 edit away. */
+  knownAlias: string;
+  /** Contact label in the Address Book, if any. */
+  label?: string;
 };
 
 const MIN_ADDRESS_LEN = 24;
@@ -145,5 +162,57 @@ export function detectAddressPoisoning(
     }
   }
 
+  return null;
+}
+
+/** True when `a` and `b` are distinct strings within Damerau-Levenshtein distance 1. */
+function isOneEditAway(a: string, b: string): boolean {
+  if (a === b) return false;
+  const diff = a.length - b.length;
+  if (diff < -1 || diff > 1) return false;
+  let i = 0;
+  const minLen = Math.min(a.length, b.length);
+  while (i < minLen && a[i] === b[i]) i += 1;
+  if (diff === 0) {
+    if (a.slice(i + 1) === b.slice(i + 1)) return true;
+    return i + 1 < a.length && a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
+  }
+  return diff === 1 ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+/**
+ * Sybyr Spoof Shield Layer 3b: locally warns when a recipient `.zcash`/`.zec` name
+ * is one keystroke (substitution, insertion, deletion, or swap) away from a saved
+ * ZNS contact on the same chain that points to a different address (zero network calls).
+ */
+export function detectNameTyposquat(
+  recipientAlias: string | undefined,
+  recipientAddress: string,
+  addressBook: readonly AddressBookEntryClass[],
+  chain: ServerChainNameEnum,
+): NameTyposquatMatch | null {
+  const typedName = recipientAlias ? extractZnsName(recipientAlias) : null;
+  if (!typedName || typedName.length < 4) return null;
+
+  const targetAddr = canonicalAddress(recipientAddress);
+  const sameChain = addressBook.filter((entry) => !entry.chain || entry.chain === chain);
+  const exactNameSaved = sameChain.some((entry) => {
+    const known = extractZnsName(entry.znsAlias || entry.label);
+    return known === typedName;
+  });
+  if (exactNameSaved) return null;
+
+  for (const entry of sameChain) {
+    const knownName = extractZnsName(entry.znsAlias || entry.label);
+    if (!knownName || knownName.length < 4 || knownName === typedName) continue;
+    if (targetAddr && canonicalAddress(entry.address) === targetAddr) continue;
+    if (isOneEditAway(typedName, knownName)) {
+      return {
+        typedAlias: `${typedName}.zcash`,
+        knownAlias: `${knownName}.zcash`,
+        label: entry.label || undefined,
+      };
+    }
+  }
   return null;
 }

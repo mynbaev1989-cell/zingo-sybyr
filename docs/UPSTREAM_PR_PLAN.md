@@ -4,6 +4,7 @@ Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingo
 
 ## PR 1: `zingolabs/zingolib` — Nym `POST`/binary fetch and Windows IPv6 DNS failover
 
+* **Open Draft PR:** [`zingolabs/zingolib#3434`](https://github.com/zingolabs/zingolib/pull/3434)
 * **Source diff:** [`zingolabs/zingolib:c50a0bdf...mynbaev1989-cell/zingolib:feat/mixnet-post`](https://github.com/zingolabs/zingolib/compare/c50a0bdf1c393eca7a7b9431d723c273582206e2...mynbaev1989-cell:zingolib:feat/mixnet-post)
 * **Findings closed:** `F-02`, `F-07`
 * **Scope:**

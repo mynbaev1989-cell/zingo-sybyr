@@ -19,6 +19,8 @@ import TextField from "../ui/TextField";
 import styles from "./ClaimZnsModal.module.css";
 
 const TERM_VALUES = ["1y", "2y", "3y", "4y", "5y", "forever"] as const;
+const PENDING_CLAIM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const pendingClaimKey = (walletId: number, chain: string) => `sybyr:pendingClaim:${walletId}:${chain}`;
 
 type Quote = {
   ok: true;
@@ -38,6 +40,81 @@ export type PendingClaim = {
   rename: boolean;
   previousIds: Set<string>;
 };
+
+export function savePendingClaim(walletId: number, chain: string, claim: PendingClaim | null): void {
+  try {
+    const key = pendingClaimKey(walletId, chain);
+    if (!claim) {
+      window.localStorage.removeItem(key);
+      return;
+    }
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({
+        quote: claim.quote,
+        address: claim.address,
+        rename: claim.rename,
+        previousIds: Array.from(claim.previousIds),
+        savedAt: Date.now(),
+      }),
+    );
+  } catch {
+    // Ignore storage errors (private mode / quota); in-memory tracking still works.
+  }
+}
+
+export function loadPendingClaim(walletId: number, chain: string): PendingClaim | null {
+  try {
+    const raw = window.localStorage.getItem(pendingClaimKey(walletId, chain));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    if (typeof parsed.savedAt !== "number" || Date.now() - parsed.savedAt > PENDING_CLAIM_TTL_MS) {
+      window.localStorage.removeItem(pendingClaimKey(walletId, chain));
+      return null;
+    }
+    const q = parsed.quote;
+    const addr = parsed.address;
+    if (
+      !q ||
+      typeof q !== "object" ||
+      typeof addr !== "string" ||
+      !validZnsName(q.name) ||
+      !TERM_VALUES.includes(q.term) ||
+      !matchesChain(addr, chain) ||
+      !matchesChain(q.treasuryAddress, chain) ||
+      q.memo !== `ZNS:claim:${q.term}:${q.name}:${addr}` ||
+      !Number.isSafeInteger(q.estimatedZats) ||
+      q.estimatedZats <= 0 ||
+      !Number.isFinite(q.usdPrice) ||
+      q.usdPrice <= 0
+    ) {
+      window.localStorage.removeItem(pendingClaimKey(walletId, chain));
+      return null;
+    }
+    const prevIds = Array.isArray(parsed.previousIds)
+      ? parsed.previousIds.filter((s: unknown): s is string => typeof s === "string")
+      : [];
+    return {
+      quote: {
+        ok: true,
+        name: q.name,
+        term: q.term,
+        available: true,
+        treasuryAddress: q.treasuryAddress,
+        memo: q.memo,
+        estimatedZats: q.estimatedZats,
+        usdPrice: q.usdPrice,
+        route: "nym",
+      },
+      address: addr,
+      rename: parsed.rename === true,
+      previousIds: new Set(prevIds),
+    };
+  } catch {
+    return null;
+  }
+}
 
 type Props = {
   currentWallet: WalletType;
@@ -253,6 +330,7 @@ export default function ClaimZnsModal({ currentWallet, renameWallet, pending, se
             return;
           }
         }
+        savePendingClaim(currentWallet.id, chain, null);
         if (mounted.current) setVerified(true);
       } catch (err) {
         if (mounted.current) {

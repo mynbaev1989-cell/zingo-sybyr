@@ -99,6 +99,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  window.localStorage.clear();
   jest.clearAllMocks();
   rename.mockReset().mockResolvedValue(undefined);
   invoke.mockReset().mockImplementation(async (channel: string) => {
@@ -394,4 +395,21 @@ it("verifies claimed registration strictly via built-in endpoints (builtInOnly: 
   fireEvent.click(registration());
   expect(await screen.findByText(/Registration verified/)).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledWith("zns:resolve", quote.name, "test", { fresh: true, builtInOnly: true });
+});
+
+it("persists pending claim tracker across wallet restart and clears it on Stop tracking", async () => {
+  const { unmount } = await review();
+  unmount();
+
+  // Simulated app restart: remounting WalletSwitcher restores "Check registration" without re-paying.
+  const restarted = setup({ valueTransfers: [payment] });
+  fireEvent.click(registration());
+  expect(await screen.findByText(/Registration verified/)).toBeInTheDocument();
+  fireEvent.click(button("Done"));
+  restarted.unmount();
+
+  // After completion, restarting no longer offers "Check registration".
+  const second = setup({ valueTransfers: [payment] });
+  expect(screen.queryByRole("button", { name: "Check registration" })).not.toBeInTheDocument();
+  second.unmount();
 });
