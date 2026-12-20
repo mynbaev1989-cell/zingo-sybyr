@@ -20,7 +20,7 @@ Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingo
   * Add `mixnet_post`, `mixnet_fetch_bytes`, and `set_zns_custom_host` in `native/src/lib.rs` with Rust-enforced HTTPS:443 allowlist (rejecting IP literals, hex-IPv4, trailing dots, and local TLDs) and lock-free `over_mixnet` execution.
   * Replace clearnet `zns:resolve` in `public/electron.js` with `public/znsIdentity.js` (`7` typed IPC channels, fail closed when Nym is off, Nym-only 4-second hedged exit retry, bounded RAM cache, automatic failover between `main.zcashnames.com` and `light.zcash.me/zns-mainnet`, strict `defaultVerifyProof` validation).
   * Keep `public/preload.js` free of raw Nym methods (`Attack A1`).
-* **Verification:** `cargo test --manifest-path native/Cargo.toml zns_guard_tests`, `node public/znsIdentity.test.js` (`53/53`), `node scripts/sybyr-e2e.js --live`.
+* **Verification:** `cargo test --manifest-path native/Cargo.toml zns_guard_tests`, `node public/znsIdentity.test.js` (`54/54`), `node scripts/sybyr-e2e.js --live`.
 
 ## PR 3: `zingolabs/zingo-pc` — Zcash.me verification over Nym, Spoof Shield, and 1-tap refresh
 

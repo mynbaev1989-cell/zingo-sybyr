@@ -75,6 +75,10 @@ function isMixnetUnavailable(error) {
   );
 }
 
+function isUnavailableError(error) {
+  return (error instanceof ZnsError && error.reason === "mixnet-unavailable") || isMixnetUnavailable(error);
+}
+
 function chainOf(chain) {
   return chain === "main" || chain === "test" ? chain : null;
 }
@@ -390,11 +394,13 @@ function createZnsIdentity(deps) {
   }
 
   // Hedge a stalled Nym exit after `hedgedRetryMs` via a second fresh exit (Nym-only,
-  // never clearnet). Fast errors (SenderExposed, allowlist) clear the timer immediately.
-  function callWithNymHedge(fn) {
+  // never clearnet). Fast errors (SenderExposed, allowlist) clear the timer immediately,
+  // and attempt #2 uses the remaining request budget so dead endpoints never stretch past 15s.
+  function callWithNymHedge(fn, totalTimeoutMs = REQUEST_TIMEOUT_MS) {
     if (!(typeof hedgedRetryMs === "number" && Number.isFinite(hedgedRetryMs) && hedgedRetryMs > 0)) {
-      return fn();
+      return fn(totalTimeoutMs);
     }
+    const remainingTimeoutMs = Math.max(1000, totalTimeoutMs - hedgedRetryMs);
     return new Promise((resolve, reject) => {
       let settled = false;
       let hedgeStarted = false;
@@ -431,17 +437,17 @@ function createZnsIdentity(deps) {
         if (settled) return;
         hedgeStarted = true;
         Promise.resolve()
-          .then(fn)
+          .then(() => fn(remainingTimeoutMs))
           .then(succeed, (secondErr) => {
             secondRejected = true;
-            if (firstRejected || isMixnetUnavailable(secondErr)) {
-              fail(firstError ?? secondErr);
+            if (firstRejected || isUnavailableError(secondErr)) {
+              fail(isUnavailableError(secondErr) ? secondErr : (firstError ?? secondErr));
             }
           });
       }, hedgedRetryMs);
 
       Promise.resolve()
-        .then(fn)
+        .then(() => fn(totalTimeoutMs))
         .then(succeed, (err) => {
           firstRejected = true;
           firstError = err;
@@ -463,11 +469,11 @@ function createZnsIdentity(deps) {
         if (customResolver() !== active) throw new ZnsError("network", "resolver changed");
       }
       const raw = JSON.parse(
-        await callWithNymHedge(() => {
+        await callWithNymHedge((timeoutMs) => {
           if (active && url === active.url && customResolver() !== active) {
             throw new ZnsError("network", "resolver changed");
           }
-          return nativeCall("mixnet_post", url, body, "application/json", REQUEST_TIMEOUT_MS);
+          return nativeCall("mixnet_post", url, body, "application/json", timeoutMs);
         }),
       );
       res = { status: raw.status, body: Buffer.from(String(raw.body ?? ""), "utf8"), rttMs: raw.rtt_ms, route: "nym" };
@@ -527,14 +533,14 @@ function createZnsIdentity(deps) {
   async function getBytes(url, maxBytes, opts) {
     try {
       const raw = JSON.parse(
-        await callWithNymHedge(() => nativeCall("mixnet_fetch_bytes", url, maxBytes, REQUEST_TIMEOUT_MS)),
+        await callWithNymHedge((timeoutMs) => nativeCall("mixnet_fetch_bytes", url, maxBytes, timeoutMs)),
       );
       const body = Buffer.from(String(raw.body_base64 ?? ""), "base64");
       if (body.length > maxBytes) throw new ZnsError("network", "response too large");
       return { status: raw.status, body, rttMs: safeRttMs(raw.rtt_ms), route: "nym" };
     } catch (e) {
       if (e instanceof ZnsError && e.reason !== "mixnet-unavailable") throw e;
-      const unavailable = e instanceof ZnsError || isMixnetUnavailable(e);
+      const unavailable = e instanceof ZnsError || isMixnetUnavailable(e) || (await isNymNotReady(e));
       if (!unavailable) throw new ZnsError("network", e && e.message);
       if (!wantsClearnet(opts)) throw new ZnsError("mixnet-unavailable");
       return clearnetRequest(url, { method: "GET" }, maxBytes);

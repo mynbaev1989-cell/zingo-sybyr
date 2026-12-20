@@ -7,11 +7,22 @@ import {
 } from "../components/appstate";
 
 const ZNS_ALIAS_RE = /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i;
+const ZNS_LABEL_ALIAS_RE = /\(([a-z0-9]{1,63})\.(?:zcash|zec)\)\s*$/i;
 
 function extractZnsName(raw?: string | null): string | null {
   if (!raw) return null;
   const match = ZNS_ALIAS_RE.exec(raw.trim());
   return match ? match[1].toLowerCase() : null;
+}
+
+function contactZnsName(entry: AddressBookEntryClass): string | null {
+  const direct = extractZnsName(entry.znsAlias) ?? extractZnsName(entry.address) ?? extractZnsName(entry.label);
+  if (direct) return direct;
+  if (entry.label) {
+    const embedded = ZNS_LABEL_ALIAS_RE.exec(entry.label.trim());
+    if (embedded) return embedded[1].toLowerCase();
+  }
+  return null;
 }
 
 export type PriorPaymentSummary = {
@@ -195,15 +206,14 @@ export function detectNameTyposquat(
   if (!typedName || typedName.length < 4) return null;
 
   const targetAddr = canonicalAddress(recipientAddress);
-  const sameChain = addressBook.filter((entry) => !entry.chain || entry.chain === chain);
-  const exactNameSaved = sameChain.some((entry) => {
-    const known = extractZnsName(entry.znsAlias || entry.label);
-    return known === typedName;
-  });
+  const sameChain = addressBook.filter(
+    (entry) => (!entry.chain || entry.chain === chain) && (!entry.swapChain || entry.swapChain === "ZEC"),
+  );
+  const exactNameSaved = sameChain.some((entry) => contactZnsName(entry) === typedName);
   if (exactNameSaved) return null;
 
   for (const entry of sameChain) {
-    const knownName = extractZnsName(entry.znsAlias || entry.label);
+    const knownName = contactZnsName(entry);
     if (!knownName || knownName.length < 4 || knownName === typedName) continue;
     if (targetAddr && canonicalAddress(entry.address) === targetAddr) continue;
     if (isOneEditAway(typedName, knownName)) {

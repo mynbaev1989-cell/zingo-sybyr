@@ -825,11 +825,21 @@ ipcMain.handle("secrets:reveal", async (_e, withSeed) => {
   }
 });
 
+// Isolated non-Zingo PC packaged builds (e.g. Zingo Sybyr demo packages) keep
+// their own wallets directory, AddressBook.json, OS keychain entry, and never
+// hijack an existing Zingo PC installation's zcash: URI handler.
+function isIsolatedBuild() {
+  return !process.defaultApp && app.getName() !== "Zingo PC";
+}
+
 // ── Keychain-backed requireDeviceAuth ─────────────────────────────────────
 // Missing or deleted entry is treated as true (auth required by default).
 // Only an explicit "false" stored by the user disables the feature.
 const KEYTAR_SERVICE = "Zingo PC";
 const KEYTAR_ACCOUNT = "requireDeviceAuth";
+function getKeytarService() {
+  return isIsolatedBuild() ? app.getName() : KEYTAR_SERVICE;
+}
 
 // In-process cache of the value so we only hit Keychain ONCE per session.
 // Repeated accesses (loadSettings is called several times across pages) used
@@ -842,7 +852,7 @@ async function getRequireAuth() {
   if (_requireAuthCache !== null) return _requireAuthCache;
   try {
     const keytar = require("keytar");
-    const value = await keytar.getPassword(KEYTAR_SERVICE, KEYTAR_ACCOUNT);
+    const value = await keytar.getPassword(getKeytarService(), KEYTAR_ACCOUNT);
     _requireAuthCache = value === null ? true : value === "true";
   } catch {
     // libsecret unavailable (Linux AppImage, etc.) → fall back to settings.json, default true
@@ -855,7 +865,7 @@ async function getRequireAuth() {
 async function setRequireAuth(value) {
   try {
     const keytar = require("keytar");
-    await keytar.setPassword(KEYTAR_SERVICE, KEYTAR_ACCOUNT, value ? "true" : "false");
+    await keytar.setPassword(getKeytarService(), KEYTAR_ACCOUNT, value ? "true" : "false");
     settings.unsetSync("all.requireDeviceAuth");
   } catch {
     settings.setSync("all.requireDeviceAuth", value);
@@ -1358,15 +1368,33 @@ ipcMain.handle("swapStorage:remove", async (_e, key) => {
 let _fsAllowedPaths = null;
 function getFsAllowedPaths() {
   if (!_fsAllowedPaths) {
-    const dirs = [app.getPath("userData"), path.join(app.getPath("appData"), "Zingo PC")].map((p) => path.resolve(p));
+    const dirs = isIsolatedBuild()
+      ? [path.resolve(app.getPath("userData"))]
+      : [app.getPath("userData"), path.join(app.getPath("appData"), "Zingo PC")].map((p) => path.resolve(p));
     _fsAllowedPaths = new Set(dirs.flatMap((dir) => [dir, path.join(dir, "AddressBook.json")]));
   }
   return _fsAllowedPaths;
 }
-function assertFsPath(p) {
-  if (typeof p !== "string" || !getFsAllowedPaths().has(path.resolve(p))) {
+function resolveFsPath(p) {
+  if (typeof p !== "string") {
     throw new Error(`fs access denied: ${p}`);
   }
+  let target = path.resolve(p);
+  if (isIsolatedBuild()) {
+    // Remap AddressbookImpl's hardcoded "<appData>/Zingo PC" path into this build's
+    // isolated userData directory so demo builds never read or overwrite official Zingo PC contacts.
+    const legacyDir = path.resolve(path.join(app.getPath("appData"), "Zingo PC"));
+    const isolatedDir = path.resolve(app.getPath("userData"));
+    if (target === legacyDir) {
+      target = isolatedDir;
+    } else if (target === path.join(legacyDir, "AddressBook.json")) {
+      target = path.join(isolatedDir, "AddressBook.json");
+    }
+  }
+  if (!getFsAllowedPaths().has(target)) {
+    throw new Error(`fs access denied: ${p}`);
+  }
+  return target;
 }
 function assertWalletName(name) {
   if (typeof name !== "string" || name.length === 0) return;
@@ -1386,20 +1414,20 @@ function assertWalletName(name) {
 }
 
 ipcMain.handle("fs:existsSync", (_e, p) => {
-  assertFsPath(p);
-  return fs.existsSync(p);
+  const target = resolveFsPath(p);
+  return fs.existsSync(target);
 });
 ipcMain.handle("fs:mkdir", (_e, p, opts) => {
-  assertFsPath(p);
-  return fs.promises.mkdir(p, opts);
+  const target = resolveFsPath(p);
+  return fs.promises.mkdir(target, opts);
 });
 ipcMain.handle("fs:writeFile", (_e, p, data) => {
-  assertFsPath(p);
-  return fs.promises.writeFile(p, data);
+  const target = resolveFsPath(p);
+  return fs.promises.writeFile(target, data);
 });
 ipcMain.handle("fs:readFile", (_e, p) => {
-  assertFsPath(p);
-  return fs.promises.readFile(p, "utf8");
+  const target = resolveFsPath(p);
+  return fs.promises.readFile(target, "utf8");
 });
 
 // Lazily loads native.node in the main process (shared across all IPC handlers).
@@ -1692,6 +1720,13 @@ async function refreshMixnet() {
 }
 
 app.whenReady().then(() => {
+  if (isIsolatedBuild()) {
+    const isolatedWalletDir = path.join(app.getPath("userData"), "wallets");
+    for (const sub of ["", "testnet3", "regtest"]) {
+      fs.mkdirSync(path.join(isolatedWalletDir, sub), { recursive: true, mode: 0o700 });
+    }
+    setWalletBaseDirInMainProcess(isolatedWalletDir, (msg) => console.log(`[isolated] ${msg}`));
+  }
   const native = getNative();
   if (native && typeof native.set_nym_cache_dir === "function") {
     native.set_nym_cache_dir(path.join(app.getPath("userData"), "nym"));
@@ -3046,8 +3081,7 @@ app.whenReady().then(async () => {
   // Skip protocol registration in isolated non-Zingo PC builds (e.g. Zingo Sybyr demo packages)
   // so launching a demo build never hijacks an existing Zingo PC installation's zcash: handler.
   const isInSandbox = process.mas || !!process.env.FLATPAK_ID;
-  const isIsolatedBuild = !process.defaultApp && app.getName() !== "Zingo PC";
-  if (!isInSandbox && !isIsolatedBuild) {
+  if (!isInSandbox && !isIsolatedBuild()) {
     if (process.defaultApp) {
       // Dev mode on Windows/Linux: register so URIs reach this instance via second-instance.
       // Skipped on macOS: cold-start doesn't work in dev anyway, and registering here would

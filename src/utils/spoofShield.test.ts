@@ -124,4 +124,15 @@ describe("Sybyr Spoof Shield Layer 3 (local prior-payment memory & address poiso
     expect(detectNameTyposquat("rob.zcash", otherAddr, [shortContact], MAIN)).toBeNull();
     expect(detectNameTyposquat("almatyxxxxxx.zcash", otherAddr, [saved], MAIN)).toBeNull();
   });
+
+  it("matches legacy address-stored and label-embedded ZNS contacts while ignoring non-ZEC swap contacts", () => {
+    const legacy = new AddressBookEntryClass("Zechariah", "zechariah.zcash", MAIN, "ZEC");
+    const embedded = new AddressBookEntryClass("Pepe (pepewallet.zec)", aliceUa, MAIN, "ZEC");
+    const ethSwap = new AddressBookEntryClass("maria.zec", "0x1234567890abcdef1234567890abcdef12345678", MAIN, "ETH");
+    const otherAddr = "u1different00000000000000000000000000000000000000";
+
+    expect(detectNameTyposquat("zecharia.zcash", otherAddr, [legacy], MAIN)?.knownAlias).toBe("zechariah.zcash");
+    expect(detectNameTyposquat("pepewalet.zcash", otherAddr, [embedded], MAIN)?.knownAlias).toBe("pepewallet.zcash");
+    expect(detectNameTyposquat("mar1a.zcash", otherAddr, [ethSwap], MAIN)).toBeNull();
+  });
 });

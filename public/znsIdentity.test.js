@@ -1491,6 +1491,44 @@ test("R13-02: fast SenderExposed fails immediately without waiting for hedge tim
   assert.strictEqual(clearnetCalls, 0);
 });
 
+test("R13-03: hedge preserves SenderExposed over transient first error, bounds attempt #2 timeout, and getBytes detects bootstrapping Nym", async () => {
+  const timeouts = [];
+  let postCall = 0;
+  const senderAfterReset = make(
+    {
+      mixnet_post: (_url, _body, _ct, timeoutMs) => {
+        timeouts.push(timeoutMs);
+        postCall += 1;
+        if (postCall === 1) {
+          return new Promise((_, reject) => setTimeout(() => reject(new Error("Fetch: connection reset")), 40));
+        }
+        return new Promise((_, reject) => setTimeout(() => reject(new Error("SenderExposed")), 45));
+      },
+    },
+    { hedgedRetryMs: 20 },
+  );
+  const res = await senderAfterReset.zns.resolve("alice", "main");
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(res.reason, "mixnet-unavailable");
+  assert.strictEqual(postCall, 2, "must stop immediately on SenderExposed instead of failing over to secondary endpoint");
+  assert.strictEqual(timeouts[0], 15000);
+  assert.strictEqual(timeouts[1], 14980);
+
+  // getBytes classifies Deadline as mixnet-unavailable when Nym is still bootstrapping
+  const bootstrapping = make(
+    {
+      mixnet_fetch_bytes: async () => {
+        throw new Error("Deadline: 15s elapsed");
+      },
+      network_status: async () => JSON.stringify({ nym: { state: "starting" } }),
+    },
+    { hedgedRetryMs: 0 },
+  );
+  const prof = await bootstrapping.zns.profile("zechariah", "main", { expectedAddress: UA_MAIN });
+  assert.strictEqual(prof.ok, false);
+  assert.strictEqual(prof.reason, "mixnet-unavailable");
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {
