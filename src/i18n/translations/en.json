@@ -1510,7 +1510,7 @@
     "confirm-replyto-help": "Adds sybyr:{name} to the transaction memo. Off by default.",
     "confirm-replyto-long": "The Reply-To tag would make a recipient memo exceed the 512-byte limit.",
     "confirm-clone-warn": "The Zcash.me profile for {name} is unverified and uses a numeric suffix.",
-    "confirm-mismatch-title": "Address mismatch. ZNS remains the payment source.",
+    "confirm-mismatch-title": "Address mismatch. The payment uses the address from ZNS.",
     "confirm-mismatch-ack": "I understand the mismatch and want to send to the ZNS address shown above.",
     "confirm-unchecked-title": "ZNS name could not be rechecked over Nym.",
     "confirm-unchecked-ack": "I understand this ZNS name could not be rechecked and want to send to the saved address.",

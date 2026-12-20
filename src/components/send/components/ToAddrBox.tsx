@@ -416,7 +416,7 @@ const ToAddrBox = ({
         >
           <span className={styles.numBadge}>{index + 1}</span>
           <span className={styles.collapsedMain}>
-            <span className={styles.collapsedName}>{name}</span>
+            <span className={styles.collapsedName}>{hide(name)}</span>
             <span className={styles.collapsedAddress}>{toLocal ? Utils.trimToSmall(toLocal, 8) : "—"}</span>
           </span>
           {!!memoLocal && <Icon icon={MailIcon} size="sm" title={t("sendscreen.carries-memo")} />}
@@ -549,7 +549,7 @@ const ToAddrBox = ({
 
       {/* What a payment request names and says the payment is for, on a line
           of their own so a contact's name above never hides them. */}
-      {!!requestLine && <div className={styles.requestLine}>{requestLine}</div>}
+      {!!requestLine && <div className={styles.requestLine}>{hide(requestLine)}</div>}
 
       <TextField
         label={t("send.to")}

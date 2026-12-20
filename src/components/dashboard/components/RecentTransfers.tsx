@@ -4,7 +4,7 @@ import { useSwapRecords } from "../../../context/ContextSwapService";
 import type { SwapAssetType } from "../../../swap/types/SwapAssetType";
 import { otherAsset } from "../../swap/swapAssets";
 import { addressNames } from "../../addressBook/AddressbookImpl";
-import { localizeRouteLabel, useCachedZnsReverse } from "../../../utils/znsReverse";
+import { isClearnetRoute, localizeRouteLabel, useCachedZnsReverse } from "../../../utils/znsReverse";
 import { useValueTransfersWithSwaps } from "../../../context/ContextSwapService";
 import { ValueTransferClass, ValueTransferKindEnum } from "../../appstate";
 import { useI18n } from "../../../i18n/i18n";
@@ -172,7 +172,7 @@ const RecentTransfers = ({ navigateToHistory, resumeSwapDeposit }: RecentTransfe
                           style={{
                             fontSize: "var(--text-xs)",
                             fontVariantNumeric: "tabular-nums",
-                            color: resolved.includes("clearnet")
+                            color: isClearnetRoute(resolved)
                               ? "var(--fg-warning)"
                               : resolved.includes("via Nym")
                                 ? "var(--fg-nym)"

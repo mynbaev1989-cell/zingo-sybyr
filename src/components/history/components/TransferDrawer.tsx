@@ -28,7 +28,7 @@ import { splitReplyTo, transferState, transferStateKey, transferTitleKey } from 
 import { amountSign, itemAmount, KIND_ICON, POOL_FG, POOL_KEY, shorten, type TransferItem } from "./TransferRow";
 import styles from "../History.module.css";
 import { useDiscreet } from "../../common/useDiscreet";
-import { displaySybyrMemo, localizeRouteLabel } from "../../../utils/znsReverse";
+import { displaySybyrMemo, isClearnetRoute, localizeRouteLabel } from "../../../utils/znsReverse";
 
 /** Confirmations before zingolib spends what a transfer brought in. */
 const MIN_CONFIRMATIONS = 3;
@@ -57,7 +57,7 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
   resolvedNames,
 }) => {
   const { t, language } = useI18n();
-  const { hide } = useDiscreet();
+  const { discreet, hide } = useDiscreet();
   const navigate = useNavigate();
   const {
     info,
@@ -197,8 +197,8 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
   const contactAvatar = (size: "small" | "large") =>
     contact ? (
       <Avatar
-        tone={contactTone(contact)}
-        name={contact}
+        tone={contactTone(hide(contact))}
+        name={hide(contact)}
         size={size}
         corner={
           size === "large" ? (
@@ -336,7 +336,7 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
                 <span
                   style={{
                     overflowWrap: "anywhere",
-                    color: resolvedNames.get(vt.address)?.includes("clearnet")
+                    color: isClearnetRoute(resolvedNames.get(vt.address))
                       ? "var(--fg-warning)"
                       : resolvedNames.get(vt.address)?.includes("via Nym")
                         ? "var(--fg-nym)"
@@ -423,7 +423,7 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
                           whiteSpace: "normal",
                           overflowWrap: "anywhere",
                           fontSize: "var(--text-xs)",
-                          color: resolvedNames.get(r.address)?.includes("clearnet")
+                          color: isClearnetRoute(resolvedNames.get(r.address))
                             ? "var(--fg-warning)"
                             : resolvedNames.get(r.address)?.includes("via Nym")
                               ? "var(--fg-nym)"
@@ -448,8 +448,8 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
           <div className={styles.memoBox}>
             {displaySybyrMemo(memo, hide)}
             {!!replyTo && (
-              <span className={styles.memoReply} title={replyTo}>
-                {t("history.reply-to", { name: replyName })}
+              <span className={styles.memoReply} title={discreet ? undefined : replyTo}>
+                {t("history.reply-to", { name: hide(replyName) })}
               </span>
             )}
           </div>

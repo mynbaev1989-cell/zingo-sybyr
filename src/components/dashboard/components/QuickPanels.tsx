@@ -20,6 +20,7 @@ import { canonicalZcashAddress } from "../../../utils/spoofShield";
 import { recipientVerdict, type RecipientVerdict } from "../../send/recipientVerdict";
 import { useSendFlow } from "../../send/useSendFlow";
 import { useCopy } from "../../common/useCopy";
+import { useDiscreet } from "../../common/useDiscreet";
 import { isQuotableToken, isZecWrapper } from "../../swap/swapAssets";
 import AssetPicker from "../../swap/AssetPicker";
 import { contactTone } from "../../addressBook/contactKind";
@@ -100,6 +101,7 @@ type QuickSendProps = {
  */
 export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) => {
   const { t } = useI18n();
+  const { discreet, hide } = useDiscreet();
   const navigate = useNavigate();
   const {
     addressBook,
@@ -270,7 +272,7 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
       />
       <PanelHead title={t("dashboard.slot-send")} link={t("dashboard.full-send")} onLink={openSend} />
       <div className={styles.quickBody}>
-        {contacts.length > 0 && (
+        {!discreet && contacts.length > 0 && (
           <div className={styles.miniContacts} role="group" aria-label={t("dashboard.quick-contacts")}>
             {contacts.map((c) => (
               <button
@@ -289,9 +291,9 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
         )}
         {pickedName ? (
           <div className={styles.widgetLabel}>
-            <span className={styles.ellipsis}>{t("dashboard.quick-to", { name: pickedName })}</span>
+            <span className={styles.ellipsis}>{t("dashboard.quick-to", { name: hide(pickedName) })}</span>
             <span className={styles.ellipsis}>{shorten(row.to)}</span>
-            {!contact && (
+            {(!contact || discreet) && (
               <IconButton icon={XIcon} label={t("sendscreen.clear-recipient")} onClick={() => pick("", "")} />
             )}
           </div>

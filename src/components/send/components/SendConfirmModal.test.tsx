@@ -396,7 +396,7 @@ describe("SendConfirmModal", () => {
       render(<SendConfirmModal {...props} />, {
         contextOverrides: { currentWallet: mainnetWallet },
       });
-      expect(await screen.findByText(/Address mismatch\. ZNS remains the payment source\./)).toBeInTheDocument();
+      expect(await screen.findByText(/Address mismatch\. The payment uses the address from ZNS\./)).toBeInTheDocument();
       const send = screen.getByRole("button", { name: /Confirm & send/ });
       expect(send).toBeDisabled();
       fireEvent.click(screen.getByRole("checkbox", { name: /I understand the mismatch/i }));
@@ -810,7 +810,7 @@ describe("SendConfirmModal review", () => {
       render(<SendConfirmModal {...makeProps({ toaddr: { to: znsAddress, znsAlias: "" } })} />, {
         contextOverrides: { currentWallet: mainnetWallet, addressBook: [savedContact] },
       });
-      expect(await screen.findByText(/Address mismatch\. ZNS remains the payment source\./i)).toBeInTheDocument();
+      expect(await screen.findByText(/Address mismatch\. The payment uses the address from ZNS\./i)).toBeInTheDocument();
       expect(screen.getByText("alice.zcash")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Confirm & send/ })).toBeDisabled();
     });
@@ -912,7 +912,7 @@ describe("SendConfirmModal review", () => {
       render(<SendConfirmModal {...makeProps({ toaddr: { to: znsAddress.toUpperCase(), znsAlias: "" } })} />, {
         contextOverrides: { currentWallet: mainnetWallet, addressBook: [savedContact] },
       });
-      expect(await screen.findByText(/Address mismatch\. ZNS remains the payment source\./i)).toBeInTheDocument();
+      expect(await screen.findByText(/Address mismatch\. The payment uses the address from ZNS\./i)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Confirm & send/ })).toBeDisabled();
     });
   });

@@ -184,12 +184,11 @@ jobs:
               "| **Verification bundle** | `sybyr-verification-build-weekend-2026.zip` | Docs, Threat Model, Measurements, `zcashname-sdk` Advisory, and `LICENSE` |",
               "",
               "**Try with zero funds:**",
-              "1. Launch **Zingo Sybyr** (keeps wallets, AddressBook, and Keychain separate from any existing Zingo PC install), create an empty **Mainnet** wallet, and wait for **Mixnet ready**.",
+              "1. Verify downloads against `SHA256SUMS.txt`, then launch **Zingo Sybyr** (keeps wallets, AddressBook, and Keychain separate from any existing Zingo PC install), create an empty **Mainnet** wallet, and wait for **Mixnet ready**.",
               "2. Open **Send**, type `zechariah.zcash`, and select the resolved result to inspect live Nym 4.0 lookup, verified Zcash.me profile, and avatar fetched inside Rust over Nym.",
-              "3. Click **Clear recipient** and paste `z\u0435chariah.zcash` (Cyrillic e) to confirm local **Sybyr Spoof Shield** blocks it with zero network calls.",
+              "3. Click **Clear recipient** and paste `z\u0435chariah.zcash` (Cyrillic e) to confirm local **Sybyr Spoof Shield** blocks it with zero ZNS or Zcash.me network calls.",
               "4. Click **Mixnet ready** in the sidebar (or **Settings -> Manage Nym**) and click **Nym ZNS query log** to inspect the RAM-only outbound ZNS/Zcash.me/avatar audit log (`0` clearnet ZNS calls; optional **Run diagnostics** probes the sync server directly).",
-              "",
-              "Verify downloads against `SHA256SUMS.txt`.",
+              "5. Turn off Nym for the session, try an uncached `.zcash` lookup in **Send**, and confirm it fails closed without silently switching to clearnet; then turn Nym back on.",
             ].join("\n");
             fs.writeFileSync(process.argv[1], notes + "\n");
           ' "$RUNNER_TEMP/release-notes.md"

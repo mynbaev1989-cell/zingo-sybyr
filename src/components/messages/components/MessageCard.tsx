@@ -5,6 +5,7 @@ import { ZcashURITarget } from "../../../utils/uris";
 import {
   PrivateNameError,
   displaySybyrMemo,
+  isClearnetRoute,
   localizeRouteLabel,
   parseSybyrReplyTo,
   resolvePrivateName,
@@ -133,7 +134,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
           <div
             className={styles.reply}
             style={{
-              color: names.includes("clearnet")
+              color: isClearnetRoute(names)
                 ? "var(--fg-warning)"
                 : names.includes("via Nym")
                   ? "var(--fg-nym)"

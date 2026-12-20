@@ -9,7 +9,7 @@ import Button from "../ui/Button";
 import { ContextApp } from "../../context/ContextAppState";
 import { addressNames } from "../addressBook/AddressbookImpl";
 import Utils from "../../utils/utils";
-import { localizeRouteLabel, lookupNames, matchesChain, onZnsReverseCacheClear } from "../../utils/znsReverse";
+import { isClearnetRoute, localizeRouteLabel, lookupNames, matchesChain, onZnsReverseCacheClear } from "../../utils/znsReverse";
 import { matchesAllWords } from "../../utils/textSearch";
 import { useI18n } from "../../i18n/i18n";
 import { useDiscreet } from "../common/useDiscreet";
@@ -114,7 +114,7 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
 
   const toneColor = failed
     ? "var(--fg-danger)"
-    : resolved.includes("clearnet")
+    : isClearnetRoute(resolved)
       ? "var(--fg-warning)"
       : resolved.includes("via Nym")
         ? "var(--fg-nym)"
@@ -142,6 +142,7 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
 
 const Receive: React.FC<ReceiveProps> = ({ tagOwnAddress }) => {
   const { t } = useI18n();
+  const { discreet } = useDiscreet();
   const context = useContext(ContextApp);
   const {
     addressesUnified,
@@ -168,7 +169,10 @@ const Receive: React.FC<ReceiveProps> = ({ tagOwnAddress }) => {
     [swapsOn, swapRecords],
   );
 
-  const contactOf = useMemo(() => addressNames(addressBook), [addressBook]);
+  const contactOf = useMemo(
+    () => (discreet ? new Map<string, string>() : addressNames(addressBook)),
+    [addressBook, discreet],
+  );
 
   // Newest first. An address is numbered by when it was made, so its number
   // stays put as new ones arrive on top.

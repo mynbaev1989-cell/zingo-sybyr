@@ -128,7 +128,7 @@ const MixnetScreen = ({ closeModal }: { closeModal: () => void }) => {
             </Button>
           )}
           <Button variant="primary" onClick={closeModal}>
-            Close
+            {t("close")}
           </Button>
         </>
       }

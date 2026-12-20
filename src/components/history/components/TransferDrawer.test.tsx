@@ -335,11 +335,13 @@ describe("TransferDrawer — removing a failed transaction", () => {
     ]);
 
     const { unmount } = renderDrawer(
-      makeVt({ address: addrA }),
-      { resolvedNames },
+      makeVt({ address: addrA, memos: [`hello\nReply to: ${addrB}`] }),
+      { resolvedNames, contactOf: new Map([[addrB, "Bob"]]) },
       { contextOverrides: { discreet: true } },
     );
     expect(screen.queryByText(/alice\.zcash/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bob/)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(addrB)).not.toBeInTheDocument();
     expect(screen.getAllByText("••••").length).toBeGreaterThan(0);
     unmount();
 

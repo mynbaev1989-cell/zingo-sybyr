@@ -2,6 +2,8 @@ import {
   clearZnsReverseCache,
   displaySybyrMemo,
   extractExternalSentUAs,
+  isClearnetRoute,
+  localizeRouteLabel,
   lookupNames,
   lookupVerifiedAddressName,
   matchesChain,
@@ -147,10 +149,20 @@ describe("lookupVerifiedAddressName", () => {
     expect(await lookupVerifiedAddressName(ua, "test")).toEqual({ ok: false, reason: "not-found" });
   });
 
-  it("masks sybyr Reply-To handles in memos under Discreet Mode and notifies reverse-cache clear listeners", () => {
+  it("masks sybyr Reply-To and ZNS:claim memos under Discreet Mode and notifies reverse-cache clear listeners", () => {
     const mask = () => "••••";
-    expect(displaySybyrMemo("sybyr:alice\nhello", mask)).toBe("sybyr:••••\nhello");
+    const passthrough = (s: string) => s;
+    expect(displaySybyrMemo("sybyr:alice\nhello\nsybyr:bob", mask)).toBe("••••\nhello\n••••");
+    expect(displaySybyrMemo("sybyr:alice\nhello", passthrough)).toBe("sybyr:alice\nhello");
+    expect(displaySybyrMemo("ZNS:claim:1y:alice:utest1abc", mask)).toBe("••••");
     expect(displaySybyrMemo("plain memo", mask)).toBe("plain memo");
+
+    const ruT = (key: string) =>
+      ({ "sybyr.route-nym": "через Nym", "sybyr.route-cache": "кэш", "sybyr.route-clearnet": "без Nym" })[key] ?? key;
+    expect(localizeRouteLabel("cache.zcash · cache", ruT)).toBe("cache.zcash · кэш");
+    expect(localizeRouteLabel("clearnet.zcash · clearnet", ruT)).toBe("clearnet.zcash · без Nym");
+    expect(isClearnetRoute("clearnet.zcash · via Nym · 2.1s")).toBe(false);
+    expect(isClearnetRoute("clearnet.zcash · clearnet")).toBe(true);
 
     const spy = jest.fn();
     const unsub = onZnsReverseCacheClear(spy);

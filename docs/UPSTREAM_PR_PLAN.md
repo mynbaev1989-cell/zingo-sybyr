@@ -10,14 +10,14 @@ Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingo
 * **Scope:**
   * Add `NetworkAccess::post_with_timeout` (HTTPS-only, no redirects, `<= 64 KiB` request, `<= 1 MiB` response, fresh Nym exit per call) and `get_with_timeout`.
   * Expose `LightClient::network_access(&self) -> Option<NetworkAccess>` so Neon callers can clone `NetworkAccess(Arc<Inner>)` without holding `LIGHTCLIENT` read guards across awaits.
-  * Order IPv4 DoH/DoT servers ahead of IPv6 in `crates/netutils/src/dns.rs` (`timeout = 2 s`, `num_concurrent_reqs = 4`) so Windows 11 Teredo `::/0` blackholes fail over in `0.51 s` instead of tripping the `10 s` `INDEXER_CONNECT_TIMEOUT`.
+  * Order IPv4 DoH/DoT servers ahead of IPv6 in `crates/netutils/src/dns.rs` (`timeout = 2 s`, `num_concurrent_reqs = 4`); on the affected Windows 11 host with a Teredo `::/0` blackhole, DNS lookup completed in `0.51 s` instead of tripping the `10 s` `INDEXER_CONNECT_TIMEOUT`.
 * **Verification:** `cargo test -p zl-netutils` (`uplink::tests::mixnet_off_refuses_every_get_and_post`, `dns::tests`).
 
-## PR 2: `zingolabs/zingo-pc` — Private Nym 4.0 ZNS transport and lock-free Neon bridge
+## PR 2: `zingolabs/zingo-pc` — Private Nym 4.0 ZNS transport and Neon bridge (read guard released before I/O)
 
 * **Findings closed:** `F-01`, `F-03`, `F-04`, `F-08`
 * **Scope:**
-  * Add `mixnet_post`, `mixnet_fetch_bytes`, and `set_zns_custom_host` in `native/src/lib.rs` with Rust-enforced HTTPS:443 allowlist (rejecting IP literals, hex-IPv4, trailing dots, and local TLDs) and lock-free `over_mixnet` execution.
+  * Add `mixnet_post`, `mixnet_fetch_bytes`, and `set_zns_custom_host` in `native/src/lib.rs` with Rust-enforced HTTPS:443 allowlist (rejecting IP literals, hex-IPv4, trailing dots, and local TLDs) and `over_mixnet` execution that drops the `LIGHTCLIENT` read guard before network I/O.
   * Replace clearnet `zns:resolve` in `public/electron.js` with `public/znsIdentity.js` (`7` typed IPC channels, fail closed when Nym is off, Nym-only 4-second hedged exit retry, bounded RAM cache, automatic failover between `main.zcashnames.com` and `light.zcash.me/zns-mainnet`, strict `defaultVerifyProof` validation).
   * Keep `public/preload.js` free of raw Nym methods (`Attack A1`).
 * **Verification:** `cargo test --manifest-path native/Cargo.toml zns_guard_tests`, `node public/znsIdentity.test.js` (`55/55`), `node scripts/sybyr-e2e.js --live`.

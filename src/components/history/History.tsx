@@ -8,7 +8,7 @@ import { useFreshTxids } from "../sideBar/freshRows";
 import TransferRow, { TransferTableHead, type TransferItem } from "./components/TransferRow";
 import SwapDrawer from "./components/SwapDrawer";
 import TransferDrawer from "./components/TransferDrawer";
-import { localizeRouteLabel, useZnsReverse } from "../../utils/znsReverse";
+import { isClearnetRoute, localizeRouteLabel, useZnsReverse } from "../../utils/znsReverse";
 import { matchesAllWords } from "../../utils/textSearch";
 import { formatMonth } from "../../utils/dates";
 import { swapRecordSearchText, valueTransferSearchText } from "./historySearchText";
@@ -231,7 +231,7 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
             style={{
               fontSize: "var(--text-xs)",
               fontVariantNumeric: "tabular-nums",
-              color: text.includes("clearnet")
+              color: isClearnetRoute(text)
                 ? "var(--fg-warning)"
                 : text.includes("via Nym")
                   ? "var(--fg-nym)"

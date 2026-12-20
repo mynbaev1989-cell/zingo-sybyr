@@ -23,8 +23,16 @@ export function stripSybyrReplyTo(memo: string): string {
 }
 
 export function displaySybyrMemo(memo: string, hide: (s: string) => string): string {
-  const name = parseSybyrReplyTo(memo);
-  return name ? memo.replace(`sybyr:${name}`, `sybyr:${hide(name)}`) : memo;
+  return memo
+    .replace(
+      /(^|\n)sybyr:([a-z0-9]{1,63})(?=\r?\n|$)/g,
+      (_, prefix: string, name: string) => `${prefix}${hide(`sybyr:${name}`)}`,
+    )
+    .replace(/^ZNS:claim:[^\r\n]+/gm, (claim) => hide(claim));
+}
+
+export function isClearnetRoute(label: string | undefined): boolean {
+  return typeof label === "string" && label.split(" · ").includes("clearnet");
 }
 
 type Resolution =
@@ -92,8 +100,8 @@ export function localizeRouteLabel(
   return label
     .replace(/\bvia Nym · (\d+\.\d+)s\b/g, (_m, s) => `${t("sybyr.route-nym")} · ${t("sybyr.seconds-short", { s })}`)
     .replace(/\bvia Nym\b/g, t("sybyr.route-nym"))
-    .replace(/(^| · )cache\b/g, `$1${t("sybyr.route-cache")}`)
-    .replace(/(^| · )clearnet\b/g, `$1${t("sybyr.route-clearnet")}`);
+    .replace(/(^| · )cache(?= · |$)/g, `$1${t("sybyr.route-cache")}`)
+    .replace(/(^| · )clearnet(?= · |$)/g, `$1${t("sybyr.route-clearnet")}`);
 }
 
 export async function lookupNames(addresses: string[], chain: string): Promise<Map<string, string>> {

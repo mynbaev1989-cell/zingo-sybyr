@@ -2,7 +2,7 @@
 
 ## 1. Security Objectives & Assets
 
-1. **Network-Layer Anonymity:** Prevent ZNS indexers, Zcash.me, and avatar CDNs (`*.supabase.co`) from linking a user's IP address or transaction timing to ZNS names or recipient Unified Addresses.
+1. **Network-Layer Anonymity:** Hide the user's IP address from ZNS indexers, Zcash.me, and avatar CDNs (`*.supabase.co`) and reduce timing correlation across lookups (timing analysis remains a residual risk).
 2. **Recipient Integrity (Anti-Spoofing):** Guarantee that the Zcash address paid in a shielded transaction comes strictly from the ZNS registry (never silently replaced by an external profile API), block address mismatches until acknowledged, reject homoglyphs locally, and warn on suffixed impersonators or address-poisoning lookalikes.
 3. **Renderer Sandbox & Process Isolation:** Preserve Electron's SES lockdown, LavaMoat webpack policy (`lavamoat/webpack/policy.json`), strict CSP (`connect-src` / `img-src`), and least-privilege `public/preload.js` bridge.
 4. **Wallet availability.** Drop the shared wallet read guard before waiting for the two new ZNS network operations.
