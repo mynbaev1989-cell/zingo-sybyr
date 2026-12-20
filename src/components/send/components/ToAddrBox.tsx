@@ -659,7 +659,7 @@ const ToAddrBox = ({
           validate={async (text) => {
             const parsed = await parseZcashURITargets(text, serverChainName);
             return typeof parsed === "string" && parsed.toLowerCase().startsWith("error")
-              ? "That QR code does not carry a Zcash address or payment request."
+              ? t("sybyr.qr-invalid")
               : null;
           }}
         />

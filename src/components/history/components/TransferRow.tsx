@@ -134,7 +134,7 @@ const TransferRow = ({ item, contact, onOpen, active = false, swapAsset, fresh =
       : ""
     : item.recipients
       ? t("history.recipients", { n: item.recipients.length })
-      : (contact ??
+      : ((contact && hide(contact)) ??
         (vt.address
           ? shorten(vt.address)
           : vt.type === ValueTransferKindEnum.shield || vt.type === ValueTransferKindEnum.migration

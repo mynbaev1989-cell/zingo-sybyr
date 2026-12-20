@@ -36,9 +36,8 @@
 }
 
 .name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   font-weight: var(--weight-semibold);
@@ -93,8 +92,10 @@
   outline: none;
 }
 
-.filter:focus {
-  border-color: var(--border-focus);
+.filter:focus-visible {
+  border-color: var(--fg-muted);
+  outline: 2px solid var(--fg-muted);
+  outline-offset: 2px;
 }
 
 .list {
@@ -146,9 +147,8 @@
 
 .optionName {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .optionSub {

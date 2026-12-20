@@ -1366,12 +1366,16 @@ ipcMain.handle("swapStorage:remove", async (_e, key) => {
  * keychain is unavailable.
  */
 let _fsAllowedPaths = null;
+function normFsPath(p) {
+  const resolved = path.resolve(p);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
 function getFsAllowedPaths() {
   if (!_fsAllowedPaths) {
     const dirs = isIsolatedBuild()
       ? [path.resolve(app.getPath("userData"))]
       : [app.getPath("userData"), path.join(app.getPath("appData"), "Zingo PC")].map((p) => path.resolve(p));
-    _fsAllowedPaths = new Set(dirs.flatMap((dir) => [dir, path.join(dir, "AddressBook.json")]));
+    _fsAllowedPaths = new Set(dirs.flatMap((dir) => [normFsPath(dir), normFsPath(path.join(dir, "AddressBook.json"))]));
   }
   return _fsAllowedPaths;
 }
@@ -1385,13 +1389,14 @@ function resolveFsPath(p) {
     // isolated userData directory so demo builds never read or overwrite official Zingo PC contacts.
     const legacyDir = path.resolve(path.join(app.getPath("appData"), "Zingo PC"));
     const isolatedDir = path.resolve(app.getPath("userData"));
-    if (target === legacyDir) {
+    const targetNorm = normFsPath(target);
+    if (targetNorm === normFsPath(legacyDir)) {
       target = isolatedDir;
-    } else if (target === path.join(legacyDir, "AddressBook.json")) {
+    } else if (targetNorm === normFsPath(path.join(legacyDir, "AddressBook.json"))) {
       target = path.join(isolatedDir, "AddressBook.json");
     }
   }
-  if (!getFsAllowedPaths().has(target)) {
+  if (!getFsAllowedPaths().has(normFsPath(target))) {
     throw new Error(`fs access denied: ${p}`);
   }
   return target;
@@ -1722,10 +1727,15 @@ async function refreshMixnet() {
 app.whenReady().then(() => {
   if (isIsolatedBuild()) {
     const isolatedWalletDir = path.join(app.getPath("userData"), "wallets");
-    for (const sub of ["", "testnet3", "regtest"]) {
-      fs.mkdirSync(path.join(isolatedWalletDir, sub), { recursive: true, mode: 0o700 });
-    }
+    // Pin WALLET_BASE_DIR first so an isolated build can never fall back to the shared Zcash folder.
     setWalletBaseDirInMainProcess(isolatedWalletDir, (msg) => console.log(`[isolated] ${msg}`));
+    try {
+      for (const sub of ["", "testnet3", "regtest"]) {
+        fs.mkdirSync(path.join(isolatedWalletDir, sub), { recursive: true, mode: 0o700 });
+      }
+    } catch (e) {
+      console.warn("[isolated] mkdir wallets failed:", e?.message ?? e);
+    }
   }
   const native = getNative();
   if (native && typeof native.set_nym_cache_dir === "function") {

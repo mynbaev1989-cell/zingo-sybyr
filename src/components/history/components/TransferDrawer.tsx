@@ -28,7 +28,7 @@ import { splitReplyTo, transferState, transferStateKey, transferTitleKey } from 
 import { amountSign, itemAmount, KIND_ICON, POOL_FG, POOL_KEY, shorten, type TransferItem } from "./TransferRow";
 import styles from "../History.module.css";
 import { useDiscreet } from "../../common/useDiscreet";
-import { localizeRouteLabel } from "../../../utils/znsReverse";
+import { displaySybyrMemo, localizeRouteLabel } from "../../../utils/znsReverse";
 
 /** Confirmations before zingolib spends what a transfer brought in. */
 const MIN_CONFIRMATIONS = 3;
@@ -414,7 +414,9 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
                 key={`${r.address}-${i}`}
                 label={
                   <>
-                    {(r.address && contactOf.get(r.address)) || shorten(r.address ?? "")}
+                    {r.address && contactOf.has(r.address)
+                      ? hide(contactOf.get(r.address) ?? "")
+                      : shorten(r.address ?? "")}
                     {r.address && resolvedNames?.has(r.address) && (
                       <div
                         style={{
@@ -444,7 +446,7 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({
         <div className={styles.section}>
           <div className={styles.sectionTitle}>{t("history.tx-memo")}</div>
           <div className={styles.memoBox}>
-            {memo}
+            {displaySybyrMemo(memo, hide)}
             {!!replyTo && (
               <span className={styles.memoReply} title={replyTo}>
                 {t("history.reply-to", { name: replyName })}

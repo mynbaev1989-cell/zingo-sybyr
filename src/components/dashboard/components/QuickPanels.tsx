@@ -15,7 +15,8 @@ import { SendPageStateClass, ToAddrClass } from "../../appstate";
 import SendConfirmModal from "../../send/components/SendConfirmModal";
 import SendManyJsonType from "../../send/components/SendManyJSONType";
 import NameResult, { type NameLookup, nameQueryOf, useNameLookup } from "../../send/components/NameResult";
-import { detectSpoofRisk } from "../../../utils/zns";
+import { detectSpoofRisk, isSameZnsAlias } from "../../../utils/zns";
+import { canonicalZcashAddress } from "../../../utils/spoofShield";
 import { recipientVerdict, type RecipientVerdict } from "../../send/recipientVerdict";
 import { useSendFlow } from "../../send/useSendFlow";
 import { useCopy } from "../../common/useCopy";
@@ -161,7 +162,9 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
 
   const flow = useSendFlow({
     rows: page.toaddrs,
-    rowStatuses: verdict ? { [row.id]: { valid: verdict.valid, addressKind: verdict.addressKind } } : {},
+    rowStatuses: verdict
+      ? { [row.id]: { valid: verdict.valid, addressKind: verdict.addressKind, publicReceiver: verdict.publicReceiver } }
+      : {},
     replaceRows,
     sendTransaction,
     followZnsAlias,
@@ -175,7 +178,20 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
       memo: row.memo,
       fromAmount: flow.totalAmountAvailable,
       chain,
-    }).then((v) => !cancelled && setVerdict(v));
+    }).then((v) => {
+      if (cancelled) return;
+      setVerdict(v);
+      if (v.addressIsValid === 1 && !v.memoAllowed && row.memo !== "") {
+        setPage((prev) => {
+          const current = prev.toaddrs[0];
+          if (!current || !current.memo) return prev;
+          current.memo = "";
+          const next = new SendPageStateClass();
+          next.toaddrs = [current];
+          return next;
+        });
+      }
+    });
     return () => {
       cancelled = true;
     };
@@ -294,7 +310,19 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
                 lookup={lookup}
                 contact={
                   lookup.kind === "found"
-                    ? addressBook.find((e) => !e.own && e.address === lookup.address)?.label
+                    ? (addressBook.find(
+                        (e) =>
+                          !e.own &&
+                          (!e.chain || e.chain === chain) &&
+                          !!e.znsAlias &&
+                          isSameZnsAlias(e.znsAlias, lookup.name),
+                      )?.label ??
+                      addressBook.find(
+                        (e) =>
+                          !e.own &&
+                          (!e.chain || e.chain === chain) &&
+                          canonicalZcashAddress(e.address) === canonicalZcashAddress(lookup.address),
+                      )?.label)
                     : undefined
                 }
                 onPick={(name, address) => pick(address, name)}

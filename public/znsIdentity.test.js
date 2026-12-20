@@ -1529,6 +1529,46 @@ test("R13-03: hedge preserves SenderExposed over transient first error, bounds a
   assert.strictEqual(prof.reason, "mixnet-unavailable");
 });
 
+test("R13-04: hedged win reports full wall-clock elapsed rttMs on POST and GET instead of only attempt #2 rtt_ms", async () => {
+  let postCall = 0;
+  const hedgedPost = make(
+    {
+      mixnet_post: () => {
+        postCall += 1;
+        if (postCall === 1) return new Promise(() => {});
+        return Promise.resolve(JSON.stringify(rpcOk({ name: "alice", address: UA_MAIN }, 5)));
+      },
+    },
+    { hedgedRetryMs: 45 },
+  );
+  const res = await hedgedPost.zns.resolve("alice", "main");
+  assert.strictEqual(res.ok, true);
+  assert.ok(res.rttMs >= 35, `expected elapsed wall-clock rttMs >= 35ms after 45ms hedge, got ${res.rttMs}`);
+
+  let getCall = 0;
+  const hedgedGet = make(
+    {
+      mixnet_fetch_bytes: () => {
+        getCall += 1;
+        if (getCall === 1) return new Promise(() => {});
+        return Promise.resolve(
+          JSON.stringify({
+            status: 200,
+            rtt_ms: 4,
+            body_base64: Buffer.from(
+              JSON.stringify({ username: "zechariah", display_name: "Zechariah", address: UA_MAIN, address_verified: true }),
+            ).toString("base64"),
+          }),
+        );
+      },
+    },
+    { hedgedRetryMs: 45 },
+  );
+  const prof = await hedgedGet.zns.profile("zechariah", "main", { expectedAddress: UA_MAIN });
+  assert.strictEqual(prof.ok, true);
+  assert.ok(prof.rttMs >= 35, `expected elapsed wall-clock profile rttMs >= 35ms after 45ms hedge, got ${prof.rttMs}`);
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

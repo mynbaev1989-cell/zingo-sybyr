@@ -210,9 +210,9 @@ test("localizes DoctorTechnicalDetails modal chrome and privacy note in Russian"
     { contextOverrides: { mixnetView: deriveMixnetView({ mode: "ready" }), currentWallet: wallet as never } },
   );
   await screen.findByText("Connected");
-  fireEvent.click(screen.getByRole("button", { name: "Technical details" }));
-  expect(screen.getByText("Технические подробности")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Скопировать отчёт" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Технические подробности" }));
+  expect(screen.getByRole("heading", { name: "Технические подробности" })).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Скопировать отчёт" }).length).toBeGreaterThanOrEqual(1);
   expect(screen.getByText(/Отчёт содержит серверы, время и ошибки/)).toBeInTheDocument();
 });
 
@@ -262,7 +262,7 @@ test("Nym ZNS query log is opt-in, renders route summary, clears on demand, and 
   expect((clipboard.writeText as jest.Mock).mock.calls[0][0]).not.toContain("zechariah.zcash");
 
   fireEvent.click(within(panel).getByRole("button", { name: "Clear log" }));
-  expect(await within(panel).findByText("No outbound ZNS queries in this session yet.")).toBeInTheDocument();
+  expect(await within(panel).findByText("The query log is empty.")).toBeInTheDocument();
   expect(invoke).toHaveBeenLastCalledWith("zns:getResolverConfig", "main", { clearLog: true });
 });
 

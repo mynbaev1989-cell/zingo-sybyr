@@ -9,7 +9,7 @@ import Button from "../ui/Button";
 import { ContextApp } from "../../context/ContextAppState";
 import { addressNames } from "../addressBook/AddressbookImpl";
 import Utils from "../../utils/utils";
-import { localizeRouteLabel, lookupNames, matchesChain } from "../../utils/znsReverse";
+import { localizeRouteLabel, lookupNames, matchesChain, onZnsReverseCacheClear } from "../../utils/znsReverse";
 import { matchesAllWords } from "../../utils/textSearch";
 import { useI18n } from "../../i18n/i18n";
 import { useDiscreet } from "../common/useDiscreet";
@@ -66,13 +66,18 @@ function OwnName({ address, chain }: { address: string; chain: string }) {
   const genRef = React.useRef(0);
   const busyRef = React.useRef(false);
   React.useEffect(() => {
-    genRef.current += 1;
-    busyRef.current = false;
-    setBusy(false);
-    setResolved("");
-    setStatus("");
-    setFailed(false);
+    const reset = () => {
+      genRef.current += 1;
+      busyRef.current = false;
+      setBusy(false);
+      setResolved("");
+      setStatus("");
+      setFailed(false);
+    };
+    reset();
+    const unsubscribe = onZnsReverseCacheClear(reset);
     return () => {
+      unsubscribe();
       genRef.current += 1;
       busyRef.current = false;
     };

@@ -1,5 +1,6 @@
 import { useContext, useState } from "react";
 import { ContextApp } from "../../../context/ContextAppState";
+import { useI18n } from "../../../i18n/i18n";
 import RPC from "../../../rpc/rpc";
 import { Modal } from "../../ui/Modal";
 import Button from "../../ui/Button";
@@ -47,6 +48,7 @@ const PILL: Record<string, { tone: Tone; label: string }> = {
 // Its own component so the doctor reads main only while the modal is open.
 const MixnetScreen = ({ closeModal }: { closeModal: () => void }) => {
   const { mixnetView, currentWallet, info, serverHealth } = useContext(ContextApp);
+  const { t } = useI18n();
   const doctor = useMixnetDoctor();
   const [busy, setBusy] = useState<boolean>(false);
   const [detailsOpen, setDetailsOpen] = useState<boolean>(false);
@@ -179,7 +181,7 @@ const MixnetScreen = ({ closeModal }: { closeModal: () => void }) => {
         )}
 
         <p className={styles.fine}>
-          Diagnostics contact your sync server directly from your real IP. The ZNS status check runs separately via Nym.
+          {t("sybyr.doctor-direct-ip")}
         </p>
         <div className={styles.doctorActions}>
           {verdict?.action === "server" && currentWallet && (
@@ -194,16 +196,16 @@ const MixnetScreen = ({ closeModal }: { closeModal: () => void }) => {
               onClick={doctor.runDiagnostics}
               disabled={doctor.running}
             >
-              {doctor.running ? "Running…" : "Run diagnostics"}
+              {t(doctor.running ? "sybyr.doctor-running" : "sybyr.doctor-run")}
             </Button>
           )}
           {doctor.run && (
             <Button variant="text" size="small" onClick={doctor.copyReport}>
-              Copy report
+              {t("sybyr.doctor-details-copy")}
             </Button>
           )}
           <Button variant="text" size="small" onClick={() => setDetailsOpen(true)}>
-            Technical details
+            {t("sybyr.doctor-details-title")}
           </Button>
         </div>
         {currentWallet && ["main", "test"].includes(currentWallet.chain_name) && (

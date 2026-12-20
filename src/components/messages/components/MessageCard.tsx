@@ -4,6 +4,7 @@ import routes from "../../../constants/routes.json";
 import { ZcashURITarget } from "../../../utils/uris";
 import {
   PrivateNameError,
+  displaySybyrMemo,
   localizeRouteLabel,
   parseSybyrReplyTo,
   resolvePrivateName,
@@ -101,7 +102,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
   const who: string = incoming
     ? t("messages.received")
     : contact
-      ? t("messages.to", { name: contact })
+      ? t("messages.to", { name: hide(contact) })
       : t("messages.sent");
   // The value at the time of the transfer, which is in USD.
   const pastFiat: boolean = info.currencyName === "ZEC" && fiat.currency === "USD";
@@ -150,7 +151,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
             <div>{t("sybyr.msg-replyto-note")}</div>
           </div>
         )}
-        <div className={styles.body}>{displayMemo}</div>
+        <div className={styles.body}>{displaySybyrMemo(displayMemo, hide)}</div>
         {!!replyTo && <div className={styles.reply}>{t("history.reply-to", { name: shorten(replyTo) })}</div>}
       </button>
 

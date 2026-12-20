@@ -109,7 +109,7 @@ const ZnsProfileCard: React.FC<ZnsProfileCardProps> = ({ name, chain, znsAddress
     <section
       className={styles.card}
       role={mismatch ? "alert" : "status"}
-      aria-live="polite"
+      aria-live={mismatch ? undefined : "polite"}
       aria-label={t("sybyr.profile-aria", { name })}
     >
       <div className={styles.cardHeader}>

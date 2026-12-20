@@ -22,6 +22,11 @@ export function stripSybyrReplyTo(memo: string): string {
   return parseSybyrReplyTo(memo) ? memo.replace(/^sybyr:[a-z0-9]{1,63}(?:\r?\n|$)/, "") : memo;
 }
 
+export function displaySybyrMemo(memo: string, hide: (s: string) => string): string {
+  const name = parseSybyrReplyTo(memo);
+  return name ? memo.replace(`sybyr:${name}`, `sybyr:${hide(name)}`) : memo;
+}
+
 type Resolution =
   | { ok: true; address: string; route: Route; rttMs: number; proofVerified?: boolean }
   | { ok: false; reason: string };
@@ -176,6 +181,14 @@ export function clearZnsReverseCache(): void {
   reverseCacheGen += 1;
   reverseSessionCache.clear();
   reverseCacheListeners.forEach((listener) => listener());
+}
+
+/** Subscribe to reverse-cache clears (e.g. when the user changes or restores a custom ZNS resolver). */
+export function onZnsReverseCacheClear(listener: () => void): () => void {
+  reverseCacheListeners.add(listener);
+  return () => {
+    reverseCacheListeners.delete(listener);
+  };
 }
 
 /** Read-only access to reverse-resolved ZNS labels for the active wallet/chain (fires zero network calls). */

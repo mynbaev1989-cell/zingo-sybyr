@@ -32,6 +32,8 @@ import { Segmented } from "../ui/Segmented";
 import TextField, { TextArea } from "../ui/TextField";
 import ServerChoice from "./ServerChoice";
 import { savePendingClaim } from "../walletBar/ClaimZnsModal";
+import { clearZnsRendererCache } from "../../utils/zns";
+import { clearZnsReverseCache } from "../../utils/znsReverse";
 
 type AddNewWalletProps = {
   closeModal: () => void;
@@ -669,6 +671,8 @@ const AddNewWallet: React.FC<AddNewWalletProps> = ({
         // so a future wallet reusing the freed wallet.id cannot inherit it
         await ipcRenderer.invoke("wallets:remove", currentWallet.id);
         savePendingClaim(currentWallet.id, currentWallet.chain_name, null);
+        clearZnsRendererCache();
+        clearZnsReverseCache();
         await ipcRenderer.invoke("saveSettings", { key: "currentwalletid", value: null });
 
         // re-fetching wallets

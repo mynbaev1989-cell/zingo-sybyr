@@ -1,8 +1,11 @@
 import {
+  clearZnsReverseCache,
+  displaySybyrMemo,
   extractExternalSentUAs,
   lookupNames,
   lookupVerifiedAddressName,
   matchesChain,
+  onZnsReverseCacheClear,
   parseSybyrReplyTo,
   resolvePrivateName,
 } from "./znsReverse";
@@ -142,5 +145,19 @@ describe("lookupVerifiedAddressName", () => {
     invoke.mockReset().mockResolvedValueOnce({ ok: false, reason: "mixnet-unavailable" });
     expect(await lookupVerifiedAddressName(ua, "main")).toEqual({ ok: false, reason: "mixnet-unavailable" });
     expect(await lookupVerifiedAddressName(ua, "test")).toEqual({ ok: false, reason: "not-found" });
+  });
+
+  it("masks sybyr Reply-To handles in memos under Discreet Mode and notifies reverse-cache clear listeners", () => {
+    const mask = () => "••••";
+    expect(displaySybyrMemo("sybyr:alice\nhello", mask)).toBe("sybyr:••••\nhello");
+    expect(displaySybyrMemo("plain memo", mask)).toBe("plain memo");
+
+    const spy = jest.fn();
+    const unsub = onZnsReverseCacheClear(spy);
+    clearZnsReverseCache();
+    expect(spy).toHaveBeenCalledTimes(1);
+    unsub();
+    clearZnsReverseCache();
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });

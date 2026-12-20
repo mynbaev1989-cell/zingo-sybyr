@@ -398,7 +398,7 @@ function createZnsIdentity(deps) {
   // and attempt #2 uses the remaining request budget so dead endpoints never stretch past 15s.
   function callWithNymHedge(fn, totalTimeoutMs = REQUEST_TIMEOUT_MS) {
     if (!(typeof hedgedRetryMs === "number" && Number.isFinite(hedgedRetryMs) && hedgedRetryMs > 0)) {
-      return fn(totalTimeoutMs);
+      return Promise.resolve().then(() => fn(totalTimeoutMs)).then((value) => ({ value, hedged: false }));
     }
     const remainingTimeoutMs = Math.max(1000, totalTimeoutMs - hedgedRetryMs);
     return new Promise((resolve, reject) => {
@@ -420,7 +420,7 @@ function createZnsIdentity(deps) {
         clearTimer();
         if (!settled) {
           settled = true;
-          resolve(value);
+          resolve({ value, hedged: hedgeStarted });
         }
       };
 
@@ -468,15 +468,16 @@ function createZnsIdentity(deps) {
         await nativeCall("set_zns_custom_host", new URL(url).hostname);
         if (customResolver() !== active) throw new ZnsError("network", "resolver changed");
       }
-      const raw = JSON.parse(
-        await callWithNymHedge((timeoutMs) => {
-          if (active && url === active.url && customResolver() !== active) {
-            throw new ZnsError("network", "resolver changed");
-          }
-          return nativeCall("mixnet_post", url, body, "application/json", timeoutMs);
-        }),
-      );
-      res = { status: raw.status, body: Buffer.from(String(raw.body ?? ""), "utf8"), rttMs: raw.rtt_ms, route: "nym" };
+      const started = now();
+      const { value: rawStr, hedged } = await callWithNymHedge((timeoutMs) => {
+        if (active && url === active.url && customResolver() !== active) {
+          throw new ZnsError("network", "resolver changed");
+        }
+        return nativeCall("mixnet_post", url, body, "application/json", timeoutMs);
+      });
+      const raw = JSON.parse(rawStr);
+      const rttMs = hedged ? Math.max(safeRttMs(raw.rtt_ms), safeRttMs(now() - started)) : safeRttMs(raw.rtt_ms);
+      res = { status: raw.status, body: Buffer.from(String(raw.body ?? ""), "utf8"), rttMs, route: "nym" };
     } catch (e) {
       const unavailable =
         (e instanceof ZnsError && e.reason === "mixnet-unavailable") ||
@@ -532,12 +533,15 @@ function createZnsIdentity(deps) {
 
   async function getBytes(url, maxBytes, opts) {
     try {
-      const raw = JSON.parse(
-        await callWithNymHedge((timeoutMs) => nativeCall("mixnet_fetch_bytes", url, maxBytes, timeoutMs)),
+      const started = now();
+      const { value: rawStr, hedged } = await callWithNymHedge((timeoutMs) =>
+        nativeCall("mixnet_fetch_bytes", url, maxBytes, timeoutMs),
       );
+      const raw = JSON.parse(rawStr);
       const body = Buffer.from(String(raw.body_base64 ?? ""), "base64");
       if (body.length > maxBytes) throw new ZnsError("network", "response too large");
-      return { status: raw.status, body, rttMs: safeRttMs(raw.rtt_ms), route: "nym" };
+      const rttMs = hedged ? Math.max(safeRttMs(raw.rtt_ms), safeRttMs(now() - started)) : safeRttMs(raw.rtt_ms);
+      return { status: raw.status, body, rttMs, route: "nym" };
     } catch (e) {
       if (e instanceof ZnsError && e.reason !== "mixnet-unavailable") throw e;
       const unavailable = e instanceof ZnsError || isMixnetUnavailable(e) || (await isNymNotReady(e));
