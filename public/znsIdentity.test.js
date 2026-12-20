@@ -1569,6 +1569,39 @@ test("R13-04: hedged win reports full wall-clock elapsed rttMs on POST and GET i
   assert.ok(prof.rttMs >= 35, `expected elapsed wall-clock profile rttMs >= 35ms after 45ms hedge, got ${prof.rttMs}`);
 });
 
+test("R15-01: profile({ skipAvatar: true }) verifies address without fetching avatar bytes, and clearnetFetch: null refuses allowClearnet", async () => {
+  const fetchedUrls = [];
+  const native = fakeNative({
+    bytes: (url) => {
+      fetchedUrls.push(url);
+      return {
+        status: 200,
+        rtt_ms: 25,
+        body_base64: Buffer.from(
+          JSON.stringify({
+            username: "zechariah",
+            display_name: "Zechariah",
+            address: UA_MAIN,
+            address_verified: true,
+            profile_image_url: "https://fpwrazvgrmatlajjzdiq.supabase.co/storage/v1/object/public/avatars/z.jpg",
+          }),
+        ).toString("base64"),
+      };
+    },
+  });
+  const prof = await make(native).zns.profile("zechariah", "main", { znsAddress: UA_MAIN, skipAvatar: true });
+  assert.strictEqual(prof.ok, true);
+  assert.strictEqual(prof.verdict, "verified-match");
+  assert.strictEqual(prof.profile.avatarDataUri, null);
+  assert.deepStrictEqual(fetchedUrls, ["https://zcash.me/api/lookup/zechariah"]);
+
+  const nymOff = fakeNative({ post: () => { throw new Error("SenderExposed: mixnet disabled"); } });
+  const locked = createZnsIdentity({ getNative: () => nymOff, clearnetFetch: null, sleep: async () => {} });
+  const denied = await locked.resolve("zechariah", "main", { allowClearnet: true });
+  assert.strictEqual(denied.ok, false);
+  assert.strictEqual(denied.reason, "mixnet-unavailable");
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

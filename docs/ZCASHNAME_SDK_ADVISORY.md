@@ -4,7 +4,7 @@
 - **Artifact checked:** `zcashname-sdk-0.12.0.tgz`, sha1 `e6023c9bc297d9cf5eeaeb576758c30a9c7df408` (matching the `yarn.lock` `resolved` URL fragment in Zingo Sybyr; `yarn.lock` `integrity` holds the tarball SHA-512)
 - **Code read:** `dist/zns.cjs` (the published build). The upstream `.ts` source was not available to us, so the patch below is written against that build and its `.d.ts`
 - **Reporter:** Zingo Sybyr team
-- **Status:** mitigated in Zingo Sybyr (`public/znsIdentity.js`, `defaultVerifyProof`); not yet reported upstream
+- **Status:** mitigated in Zingo Sybyr (`public/znsIdentity.js`, `defaultVerifyProof`); prepared for coordinated handoff to the ZNS maintainers at Zcash Build Weekend Kazakhstan
 
 All results below come from running the published 0.12.0 build under Node 22. Nothing here depends on a live indexer.
 

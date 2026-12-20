@@ -18,9 +18,9 @@ Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingo
 * **Findings closed:** `F-01`, `F-03`, `F-04`, `F-08`
 * **Scope:**
   * Add `mixnet_post`, `mixnet_fetch_bytes`, and `set_zns_custom_host` in `native/src/lib.rs` with Rust-enforced HTTPS:443 allowlist (rejecting IP literals, hex-IPv4, trailing dots, and local TLDs) and `over_mixnet` execution that drops the `LIGHTCLIENT` read guard before network I/O.
-  * Replace clearnet `zns:resolve` in `public/electron.js` with `public/znsIdentity.js` (`7` typed IPC channels, fail closed when Nym is off, Nym-only 4-second hedged exit retry, bounded RAM cache, automatic failover between `main.zcashnames.com` and `light.zcash.me/zns-mainnet`, strict `defaultVerifyProof` validation).
+  * Replace clearnet `zns:resolve` in `public/electron.js` with `public/znsIdentity.js` (`clearnetFetch: null` in production, `7` typed IPC channels, fail closed when Nym is off, Nym-only 4-second hedged exit retry, bounded RAM cache, automatic failover between `main.zcashnames.com` and `light.zcash.me/zns-mainnet`, strict `defaultVerifyProof` validation). Upstream hardening tracked for PR 2: hedge across the secondary indexer with a retry budget and gate `zns:setResolverUrl` behind main-process presence confirmation.
   * Keep `public/preload.js` free of raw Nym methods (`Attack A1`).
-* **Verification:** `cargo test --manifest-path native/Cargo.toml zns_guard_tests`, `node public/znsIdentity.test.js` (`55/55`), `node scripts/sybyr-e2e.js --live`.
+* **Verification:** `cargo test --manifest-path native/Cargo.toml zns_guard_tests`, `node public/znsIdentity.test.js` (`56/56`), `node scripts/sybyr-e2e.js --live`.
 
 ## PR 3: `zingolabs/zingo-pc` — Zcash.me verification over Nym, Spoof Shield, and 1-tap refresh
 
@@ -28,7 +28,7 @@ Zingo Sybyr is structured so every layer can move upstream into `zingolabs/zingo
 * **Scope:**
   * Render Zcash.me recipient profiles (`ZnsProfileCard`) with avatars fetched inside Rust over Nym (`PNG`/`JPEG`/`WebP` magic-byte verified `<= 256 KiB`, SVG rejected) so renderer CSP stays locked down.
   * Block Cyrillic, Greek, Bidi-isolate, and invisible-character spoofs locally in Send, QuickSend, and `VerifyAddressModal`.
-  * Lock `SendConfirmModal` on ZNS vs Zcash.me address mismatches (`Attack A3`) while keeping ZNS as the address source of truth.
+  * Lock `SendConfirmModal` on ZNS vs Zcash.me address mismatches (`Attack A3`) using `skipAvatar: true` so confirmation never blocks on re-downloading an unrendered avatar while keeping ZNS as the address source of truth.
   * Add one-tap shuffled, jittered ZNS contact refresh with review diff in Address Book (`refreshZnsContacts.ts`).
 * **Verification:** `yarn sybyr:verify` (includes `tokens.test.ts` and LavaMoat 0-diff check).
 

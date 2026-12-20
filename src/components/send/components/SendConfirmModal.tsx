@@ -241,6 +241,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
         const result = await lookupZcashMeProfile(row.name, currentChainName, {
           znsAddress: row.address,
           fresh: true,
+          skipAvatar: true,
         });
         return [row.id, result] as const;
       }),

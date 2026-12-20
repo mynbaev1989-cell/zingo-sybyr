@@ -771,8 +771,9 @@ function createZnsIdentity(deps) {
       })
       .filter(Boolean)
       .slice(0, 32);
+    const skipAvatar = !!(opts && opts.skipAvatar === true);
     const avatar =
-      res.route === "nym" && raw.profile_image_url
+      !skipAvatar && res.route === "nym" && raw.profile_image_url
         ? await fetchAvatar(raw.profile_image_url, "main", name)
         : { dataUri: null, rttMs: 0 };
     const p = {

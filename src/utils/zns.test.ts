@@ -355,6 +355,48 @@ describe("zns utility", () => {
     expect(looksLikeZnsLabel("alice.z\u2009cash")).toBe(true);
     expect(looksLikeZnsLabel("alice.\u202Fzec")).toBe(true);
     expect(looksLikeZnsLabel("alice.z\u2006cash")).toBe(true);
+    expect(looksLikeZnsLabel("alice.z\u2004ec")).toBe(true);
+    expect(looksLikeZnsLabel("alice.zc\u0301ash")).toBe(true);
+    expect(looksLikeZnsLabel("alice\u00B7zcash")).toBe(true);
+    expect(looksLikeZnsLabel("alice\u2219zcash")).toBe(true);
     expect(looksLikeZnsLabel("ZNS claim · alice")).toBe(false);
+  });
+
+  it("passes skipAvatar to zns:profile without overwriting cached full profiles", async () => {
+    _clearZnsProfileCacheForTests();
+    ipcRenderer.invoke.mockReset();
+    ipcRenderer.invoke
+      .mockResolvedValueOnce({
+        ok: true,
+        verdict: "verified-match",
+        addressMismatch: false,
+        route: "nym",
+        profile: { username: "alice", avatarDataUri: "data:image/png;base64,AAA", links: [] },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        verdict: "verified-match",
+        addressMismatch: false,
+        route: "nym",
+        profile: { username: "alice", avatarDataUri: null, links: [] },
+      });
+    const full = await lookupZcashMeProfile("alice.zcash", ServerChainNameEnum.mainChainName, {
+      znsAddress: "u1alice",
+    });
+    expect(full.ok && full.profile.avatarDataUri).toBe("data:image/png;base64,AAA");
+    const fast = await lookupZcashMeProfile("alice.zcash", ServerChainNameEnum.mainChainName, {
+      znsAddress: "u1alice",
+      fresh: true,
+      skipAvatar: true,
+    });
+    expect(fast.ok && fast.profile.avatarDataUri).toBeNull();
+    expect(ipcRenderer.invoke).toHaveBeenLastCalledWith("zns:profile", "alice", ServerChainNameEnum.mainChainName, {
+      znsAddress: "u1alice",
+      skipAvatar: true,
+    });
+    const stillCached = await lookupZcashMeProfile("alice.zcash", ServerChainNameEnum.mainChainName, {
+      znsAddress: "u1alice",
+    });
+    expect(stillCached.ok && stillCached.profile.avatarDataUri).toBe("data:image/png;base64,AAA");
   });
 });

@@ -948,8 +948,8 @@ registerZnsIpc(
   ipcMain,
   createZnsIdentity({
     getNative,
-    // Used only when a caller opts in with allowClearnet: true.
-    clearnetFetch: (url, init) => net.fetch(url, init),
+    // Production ZNS IPC is strictly Nym-only; never wire clearnet net.fetch for renderer calls.
+    clearnetFetch: null,
     store: {
       get: (key) => settings.getSync(key),
       set: (key, value) => settings.setSync(key, value),

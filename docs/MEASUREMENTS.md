@@ -25,7 +25,7 @@ This reference ran outside the wallet, at a different time from the Nym run. It 
 
 ## 2. Uncached Nym 4.0 lookups and RAM cache (`N = 5`)
 
-The team ran `node scripts/sybyr-bench.js --nym` at **2026-12-19T12:52:14.714Z**. Readiness polling took **14079 ms** after initialization. See [the archived samples](measurements-raw.json). A fresh JS client avoids its own cache. These samples do not identify individual Nym exits.
+The team ran `node scripts/sybyr-bench.js --nym` at **2026-12-19T12:52:14.714Z**. Readiness polling took **14079 ms** after initialization. See [the archived samples](measurements-raw.json). This archived `N = 5` run predates the Dec 20 4-second hedged exit retry and Mainnet dual-indexer claim cross-check and is kept unmodified as the recorded baseline. A fresh JS client avoids its own cache. These samples do not identify individual Nym exits.
 
 | Operation (Over In-Process Nym 4.0) | Success | Min | Median | Max | Verified Result |
 |---|---:|---:|---:|---:|---|
@@ -42,7 +42,7 @@ The profile row uses the sum of reported profile and avatar RTTs. The original s
 * **Observed in this benchmark run:** `clearnetCallsObserved = 0` across all 5-run Nym 4.0 benchmarks (throwing `clearnetFetch` spy attached).
 * **Instrumentation boundary.** This benchmark counts only the injected `clearnetFetch` callback. Live E2E separately instruments that callback and `globalThis.fetch` under SES. Rust refusal when Nym is off is covered separately in `uplink::tests::mixnet_off_refuses_every_get_and_post`. No OS-level packet capture is included.
 * **Reproducible verification commands (run directly rather than reading static status text):**
-  * `yarn sybyr:verify`: vector SHA-256 + production conformance, preload boundary, zero renderer `fetch()` (28 modules), LavaMoat upstream SHA-256 check, `lint:main`, 55 Electron main security tests, and 34 Jest suites (631 tests).
+  * `yarn sybyr:verify`: vector SHA-256 + production conformance, preload boundary, zero renderer `fetch()` (28 modules), LavaMoat upstream SHA-256 check, `lint:main`, 56 Electron main security tests, and 34 Jest suites (632 tests).
   * `node scripts/sybyr-e2e.js --live`: live Nym 4.0 E2E (requires active SES `lockdown` and Track 1 native exports).
   * `LAVAMOAT_GENERATE_POLICY=1 yarn script:build && git diff --exit-code lavamoat/webpack/policy.json`: production LavaMoat 0-diff build check.
 

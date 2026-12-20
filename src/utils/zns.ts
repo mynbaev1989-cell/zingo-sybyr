@@ -33,8 +33,8 @@ const ZNS_ALIAS_RE = /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i;
 const SPOOF_CHAR_RE = /[^\x20-\x7E]|[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/;
 const BIDI_CONTROL_RE = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 const INVISIBLE_CHAR_RE = /\p{Cf}|\p{Cc}|[\u00AD\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180E\u2800\u3164\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
-// Sub-word hair/thin/narrow spaces that NFKC collapses to ASCII 0x20, letting `alice.z\u200Aec` slip past the suffix check.
-const NARROW_SPACE_RE = /[\u2006\u2009\u200A\u202F\u205F]/g;
+// Sub-word hair/thin/narrow spaces that NFKC/NFKD collapses to ASCII 0x20, letting `alice.z\u200Aec` slip past the suffix check.
+const NARROW_SPACE_RE = /[\u2004-\u200A\u202F\u205F]/g;
 const ZNS_CONFUSABLES: Record<string, string> = {
   // Cyrillic, Greek, Armenian & dot confusables that can disguise a .zcash / .zec suffix in untrusted URI labels.
   "\u0430": "a", // а
@@ -57,6 +57,8 @@ const ZNS_CONFUSABLES: Record<string, string> = {
   "\uFF0E": ".", // fullwidth full stop
   "\u2024": ".", // one dot leader
   "\u3002": ".", // ideographic full stop
+  "\u00B7": ".", // middle dot
+  "\u2219": ".", // bullet operator
 };
 
 /** True when a recipient entry contains non-ASCII or invisible characters. */
@@ -73,11 +75,12 @@ export function looksLikeZnsLabel(label: string): boolean {
   if (BIDI_CONTROL_RE.test(label)) return true;
   const normalized = label
     .replace(NARROW_SPACE_RE, "")
-    .normalize("NFKC")
+    .normalize("NFKD")
+    .replace(/\p{Mn}/gu, "")
     .toLowerCase()
     .replace(INVISIBLE_CHAR_RE, "")
     .replace(
-      /[\u0430\u0435\u0441\u0437\u0455\u04BB\u043D\u03B1\u03B5\u03B6\u03B7\u03C2\u03F2\u0570\u2027\u0589\u06D4\uFF0E\u2024\u3002]/g,
+      /[\u0430\u0435\u0441\u0437\u0455\u04BB\u043D\u03B1\u03B5\u03B6\u03B7\u03C2\u03F2\u0570\u2027\u0589\u06D4\uFF0E\u2024\u3002\u00B7\u2219]/g,
       (ch) => ZNS_CONFUSABLES[ch] ?? ch,
     );
   return /\.(?:zcash|zec)(?:\b|$)/i.test(normalized);
@@ -242,7 +245,7 @@ export async function resolveZnsAlias(
 export async function lookupZcashMeProfile(
   aliasOrName: string,
   chain: ServerChainNameEnum | "",
-  { znsAddress, fresh = false }: { znsAddress?: string; fresh?: boolean } = {},
+  { znsAddress, fresh = false, skipAvatar = false }: { znsAddress?: string; fresh?: boolean; skipAvatar?: boolean } = {},
 ): Promise<ZnsProfileResult> {
   const bare = aliasOrName.includes(".")
     ? extractZnsName(aliasOrName)
@@ -262,8 +265,9 @@ export async function lookupZcashMeProfile(
 
   const generation = cacheGeneration;
   try {
-    const result = (await ipcRenderer.invoke("zns:profile", bare, chain, { znsAddress })) as ZnsProfileResult;
-    if (result?.ok && result.route !== "clearnet" && generation === cacheGeneration) {
+    const payload = skipAvatar ? { znsAddress, skipAvatar: true } : { znsAddress };
+    const result = (await ipcRenderer.invoke("zns:profile", bare, chain, payload)) as ZnsProfileResult;
+    if (!skipAvatar && result?.ok && result.route !== "clearnet" && generation === cacheGeneration) {
       profileCache.set(key, { result, expiresAt: Date.now() + CACHE_TTL_MS });
     }
     return result ?? { ok: false, reason: "network", route: "nym" };

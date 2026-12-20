@@ -34,7 +34,7 @@
       <text x="278" y="25" text-anchor="middle" fill="#17C9A4" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600">LavaMoat 0-diff</text>
 
       <rect x="382" y="0" width="194" height="38" rx="8" fill="#081C36" stroke="#1E3D62" stroke-width="1.2" />
-      <text x="479" y="25" text-anchor="middle" fill="#F4B728" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600">55 + 631 tests</text>
+      <text x="479" y="25" text-anchor="middle" fill="#F4B728" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600">56 + 632 tests</text>
     </g>
   </g>
 
