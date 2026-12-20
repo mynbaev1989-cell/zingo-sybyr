@@ -48,9 +48,9 @@ jobs:
             post_build_cmd: node scripts/stage-vcruntime.js --arch x64 && node scripts/check-win-arch.js --arch x64
             builder_args: -w zip --x64 --publish never
             glob: "dist/*.zip"
-          - runner: macos-14
+          - runner: macos-15
             platform: mac-arm64
-            neon_cmd: LZMA_API_STATIC=1 yarn neon-mac-arm64
+            neon_cmd: LZMA_API_STATIC=1 yarn neon
             post_build_cmd: "true"
             builder_args: -m dmg --arm64 --publish never
             glob: "dist/*.dmg"
