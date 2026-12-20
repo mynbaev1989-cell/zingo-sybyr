@@ -206,7 +206,13 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
     chain,
     lookupRetry,
   );
-  const contact = contacts.find((c) => c.address === row.to);
+  const targetAddress = row.to ? canonicalZcashAddress(row.to) : "";
+  const contact = !targetAddress
+    ? undefined
+    : row.znsAlias
+      ? (contacts.find((c) => !!c.znsAlias && isSameZnsAlias(c.znsAlias, row.znsAlias)) ??
+        contacts.find((c) => !c.znsAlias && canonicalZcashAddress(c.address) === targetAddress))
+      : contacts.find((c) => !c.znsAlias && canonicalZcashAddress(c.address) === targetAddress);
   const pickedName: string = contact?.label ?? row.znsAlias;
 
   const pick = (address: string, znsAlias: string) => {
@@ -276,11 +282,11 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
           <div className={styles.miniContacts} role="group" aria-label={t("dashboard.quick-contacts")}>
             {contacts.map((c) => (
               <button
-                key={c.address}
+                key={`${c.label}:${c.znsAlias ?? ""}:${c.address}`}
                 type="button"
-                aria-pressed={c.address === row.to}
-                className={`${styles.miniContact} ${c.address === row.to ? styles.miniContactActive : ""}`}
-                onClick={() => (c.address === row.to ? pick("", "") : pick(c.address, c.znsAlias ?? ""))}
+                aria-pressed={contact === c}
+                className={`${styles.miniContact} ${contact === c ? styles.miniContactActive : ""}`}
+                onClick={() => (contact === c ? pick("", "") : pick(c.address, c.znsAlias ?? ""))}
                 title={c.label}
               >
                 <Avatar tone={contactTone(c.label)} name={c.label} />
@@ -322,6 +328,7 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
                       addressBook.find(
                         (e) =>
                           !e.own &&
+                          !e.znsAlias &&
                           (!e.chain || e.chain === chain) &&
                           canonicalZcashAddress(e.address) === canonicalZcashAddress(lookup.address),
                       )?.label)

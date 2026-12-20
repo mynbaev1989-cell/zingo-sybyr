@@ -2,11 +2,13 @@ import React, { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import routes from "../../../constants/routes.json";
 import { ZcashURITarget } from "../../../utils/uris";
+import { getZnsCacheGeneration } from "../../../utils/zns";
 import {
   PrivateNameError,
   displaySybyrMemo,
   isClearnetRoute,
   localizeRouteLabel,
+  onZnsReverseCacheClear,
   parseSybyrReplyTo,
   resolvePrivateName,
   stripSybyrReplyTo,
@@ -58,7 +60,13 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
   useEffect(() => {
     setBusy(false);
     setErrorKind("");
+    const unsubscribe = onZnsReverseCacheClear(() => {
+      generation.current = null;
+      setBusy(false);
+      setErrorKind("");
+    });
     return () => {
+      unsubscribe();
       generation.current = null;
     };
   }, [handle, currentWallet?.id, currentWallet?.chain_name, readOnly]);
@@ -66,18 +74,19 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
   async function reply() {
     if (busy || !handle || !currentWallet || readOnly) return;
     const request = Symbol();
+    const startCacheGen = getZnsCacheGeneration();
     generation.current = request;
     setBusy(true);
     setErrorKind("");
     try {
       const result = await resolvePrivateName(handle, currentWallet.chain_name);
-      if (request !== generation.current) return;
+      if (request !== generation.current || getZnsCacheGeneration() !== startCacheGen) return;
       const target = new ZcashURITarget(result.address);
       target.znsAlias = `${handle}.zcash`;
       setSendTo(target);
       navigate(routes.SEND);
     } catch (err) {
-      if (request === generation.current) {
+      if (request === generation.current && getZnsCacheGeneration() === startCacheGen) {
         setErrorKind(
           err instanceof PrivateNameError && err.reason === "mixnet-unavailable"
             ? "nym"
@@ -87,7 +96,7 @@ const MessageCard: React.FC<MessageCardProps> = ({ vt, contact, names, onOpen, f
         );
       }
     } finally {
-      if (request === generation.current) setBusy(false);
+      if (request === generation.current && getZnsCacheGeneration() === startCacheGen) setBusy(false);
     }
   }
 

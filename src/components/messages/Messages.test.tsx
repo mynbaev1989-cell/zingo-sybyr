@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { ipcRenderer, native } from "../../electronBridge";
+import { clearZnsRendererCache } from "../../utils/zns";
 import { clearZnsReverseCache } from "../../utils/znsReverse";
 import { render } from "../../test-utils";
 import {
@@ -320,5 +321,50 @@ describe("ZNS messages", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("••••");
     expect(alert).not.toHaveTextContent(/secretalice/i);
+  });
+
+  it("discards an in-flight Verify / Reply resolution if the ZNS resolver changes mid-flight", async () => {
+    clearZnsReverseCache();
+    clearZnsRendererCache();
+    const incoming = makeVt({
+      txid: "tx-reply-resolver-race",
+      type: ValueTransferKindEnum.received,
+      memos: ["sybyr:alice\nhello"],
+    });
+    let resolveLate!: (value: unknown) => void;
+    (ipcRenderer.invoke as jest.Mock).mockImplementation((channel: string) => {
+      if (channel === "zns:getResolverConfig") return Promise.resolve({ chain: "main" });
+      if (channel === "zns:resolve") {
+        return new Promise((resolve) => {
+          resolveLate = resolve;
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+    const setSendTo = jest.fn();
+    render(<Messages />, {
+      contextOverrides: {
+        currentWallet,
+        messages: [incoming],
+        setSendTo,
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify / Reply" }));
+    await waitFor(() =>
+      expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:resolve", "alice", ServerChainNameEnum.mainChainName, {
+        fresh: true,
+      }),
+    );
+    const switchResolver = () => {
+      clearZnsRendererCache();
+      clearZnsReverseCache();
+    };
+    await act(async () => {
+      switchResolver();
+      resolveLate({ ok: true, address: "u1revokedresolver", route: "nym" });
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "Verify / Reply" })).toBeEnabled();
+    expect(setSendTo).not.toHaveBeenCalled();
   });
 });

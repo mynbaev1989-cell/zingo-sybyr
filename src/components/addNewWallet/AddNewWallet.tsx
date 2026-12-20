@@ -673,6 +673,14 @@ const AddNewWallet: React.FC<AddNewWalletProps> = ({
         savePendingClaim(currentWallet.id, currentWallet.chain_name, null);
         clearZnsRendererCache();
         clearZnsReverseCache();
+        if (
+          currentWallet.chain_name === ServerChainNameEnum.mainChainName ||
+          currentWallet.chain_name === ServerChainNameEnum.testChainName
+        ) {
+          await ipcRenderer
+            .invoke("zns:getResolverConfig", currentWallet.chain_name, { clearLog: true })
+            .catch(() => {});
+        }
         await ipcRenderer.invoke("saveSettings", { key: "currentwalletid", value: null });
 
         // re-fetching wallets

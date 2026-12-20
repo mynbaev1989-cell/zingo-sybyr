@@ -348,4 +348,13 @@ describe("zns utility", () => {
     expect(looksLikeZnsLabel("alice.z\u180Bec")).toBe(true);
     expect(looksLikeZnsLabel("ZNS claim · alice")).toBe(false);
   });
+
+  it("catches narrow/hair Unicode spaces splitting a .zcash/.zec suffix before NFKC in looksLikeZnsLabel", () => {
+    const { looksLikeZnsLabel } = require("./zns");
+    expect(looksLikeZnsLabel("alice.z\u200Aec")).toBe(true);
+    expect(looksLikeZnsLabel("alice.z\u2009cash")).toBe(true);
+    expect(looksLikeZnsLabel("alice.\u202Fzec")).toBe(true);
+    expect(looksLikeZnsLabel("alice.z\u2006cash")).toBe(true);
+    expect(looksLikeZnsLabel("ZNS claim · alice")).toBe(false);
+  });
 });

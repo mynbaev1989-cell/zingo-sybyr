@@ -15,6 +15,7 @@ import { ContextApp } from "../../context/ContextAppState";
 import routes from "../../constants/routes.json";
 import { SwapDirectionEnum } from "../../swap/enums/SwapDirectionEnum";
 import { DEFAULT_LAYOUT, parseLayout } from "./dashboardLayout";
+import { clearZnsRendererCache } from "../../utils/zns";
 
 jest.mock("../../electronBridge");
 
@@ -287,5 +288,63 @@ describe("Dashboard extras", () => {
       ...DEFAULT_LAYOUT,
       syncBar: false,
     });
+  });
+
+  it("keeps two ZNS contacts sharing one address distinct in Quick Send pills", () => {
+    const alice = new AddressBookEntryClass(
+      "Alice",
+      "u1sharedaddr",
+      ServerChainNameEnum.mainChainName,
+      "ZEC",
+      "alice.zcash",
+    );
+    const bob = new AddressBookEntryClass(
+      "Bob",
+      "u1sharedaddr",
+      ServerChainNameEnum.mainChainName,
+      "ZEC",
+      "bob.zcash",
+    );
+    renderDash({ addressBook: [alice, bob] });
+    pickSlot(/^Quick Send/);
+
+    const aliceBtn = screen.getByRole("button", { name: /Alice/ });
+    const bobBtn = screen.getByRole("button", { name: /Bob/ });
+    fireEvent.click(bobBtn);
+    expect(bobBtn).toHaveAttribute("aria-pressed", "true");
+    expect(aliceBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("To (Bob)")).toBeInTheDocument();
+
+    fireEvent.click(aliceBtn);
+    expect(aliceBtn).toHaveAttribute("aria-pressed", "true");
+    expect(bobBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("To (Alice)")).toBeInTheDocument();
+  });
+
+  it("does not misattribute an unrelated ZNS name to a saved ZNS contact sharing the address in Quick Send", async () => {
+    clearZnsRendererCache();
+    const alice = new AddressBookEntryClass(
+      "Alice",
+      "u1aliceaddr",
+      ServerChainNameEnum.mainChainName,
+      "ZEC",
+      "alice.zcash",
+    );
+    renderDash({ addressBook: [alice] });
+    ipcRenderer.invoke.mockImplementation(async (channel: string) => {
+      if (channel === "loadSettings") return {};
+      if (channel === "zns:resolve") return { ok: true, address: "u1aliceaddr", route: "nym" };
+      return undefined;
+    });
+    pickSlot(/^Quick Send/);
+    fireEvent.change(screen.getByRole("textbox", { name: "Zcash address" }), {
+      target: { value: "alcie.zcash" },
+    });
+    const pickBtn = await screen.findByRole("button", { name: /alcie\.zcash/i });
+    expect(pickBtn).toHaveTextContent(/Not in your contacts/i);
+    expect(pickBtn).not.toHaveTextContent(/Your contact Alice/);
+    fireEvent.click(pickBtn);
+    expect(screen.getByText("To (alcie.zcash)")).toBeInTheDocument();
+    expect(screen.queryByText("To (Alice)")).not.toBeInTheDocument();
   });
 });

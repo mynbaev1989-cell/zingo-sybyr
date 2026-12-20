@@ -299,4 +299,14 @@ describe("AddNewWallet delete", () => {
 
     expect(await screen.findByText(/removes the record that tracks it/)).toBeInTheDocument();
   });
+
+  it("clears the main-process ZNS query log when a wallet is deleted", async () => {
+    await confirmDelete(CreationTypeEnum.Seed);
+
+    await waitFor(() =>
+      expect(ipcRenderer.invoke).toHaveBeenCalledWith("zns:getResolverConfig", ServerChainNameEnum.mainChainName, {
+        clearLog: true,
+      }),
+    );
+  });
 });

@@ -33,6 +33,8 @@ const ZNS_ALIAS_RE = /^([a-z0-9]{1,63})\.(?:zcash|zec)$/i;
 const SPOOF_CHAR_RE = /[^\x20-\x7E]|[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/;
 const BIDI_CONTROL_RE = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 const INVISIBLE_CHAR_RE = /\p{Cf}|\p{Cc}|[\u00AD\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180E\u2800\u3164\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
+// Sub-word hair/thin/narrow spaces that NFKC collapses to ASCII 0x20, letting `alice.z\u200Aec` slip past the suffix check.
+const NARROW_SPACE_RE = /[\u2006\u2009\u200A\u202F\u205F]/g;
 const ZNS_CONFUSABLES: Record<string, string> = {
   // Cyrillic, Greek, Armenian & dot confusables that can disguise a .zcash / .zec suffix in untrusted URI labels.
   "\u0430": "a", // а
@@ -70,6 +72,7 @@ export function detectSpoofRisk(value: string): boolean {
 export function looksLikeZnsLabel(label: string): boolean {
   if (BIDI_CONTROL_RE.test(label)) return true;
   const normalized = label
+    .replace(NARROW_SPACE_RE, "")
     .normalize("NFKC")
     .toLowerCase()
     .replace(INVISIBLE_CHAR_RE, "")
