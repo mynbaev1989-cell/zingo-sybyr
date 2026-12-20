@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import styles from "./NameResult.module.css";
 import Utils from "../../../utils/utils";
 import { useI18n } from "../../../i18n/i18n";
+import { useDiscreet } from "../../common/useDiscreet";
 import {
   detectSpoofRisk,
   getZnsCacheGeneration,
@@ -47,6 +48,8 @@ type NameResultProps = {
 /** The name being looked up under the recipient field, which a found one lets the user pick. */
 const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetry }) => {
   const { t } = useI18n();
+  const { hide } = useDiscreet();
+  const shownContact = contact ? hide(contact) : undefined;
   const isCustomResolver =
     lookup.kind === "found" && Boolean(lookup.endpoint && !isBuiltinZnsEndpoint(lookup.endpoint));
   const line =
@@ -60,7 +63,7 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick, onRetr
           ? lookup.reason === "mixnet-unavailable"
             ? t("sybyr.lookup-nym-off")
             : t("sybyr.lookup-failed")
-          : `${contact ? t("sybyr.lookup-your-contact", { contact }) : t("sybyr.lookup-not-contact")} · ${Utils.trimToSmall(lookup.address, 6)}${
+          : `${shownContact ? t("sybyr.lookup-your-contact", { contact: shownContact }) : t("sybyr.lookup-not-contact")} · ${Utils.trimToSmall(lookup.address, 6)}${
             lookup.route === "nym"
               ? `${t("sybyr.lookup-via-nym")}${Number.isFinite(lookup.rttMs) ? ` · ${t("sybyr.seconds-short", { s: (lookup.rttMs! / 1000).toFixed(1) })}` : ""}`
               : lookup.route === "cache"

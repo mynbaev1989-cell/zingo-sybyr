@@ -94,6 +94,19 @@ describe("NameResult route labels", () => {
     expect(nameQueryOf("t2HifwjUj9uyxr9bKNRRWxvuQonWpUBGDKL")).toBe("");
   });
 
+  it("masks saved contact labels in Discreet Mode", () => {
+    render(
+      <NameResult
+        lookup={{ kind: "found", name: "zechariah.zcash", address: "u1zechariah", route: "nym", rttMs: 1200 }}
+        contact="Private Landlord"
+        onPick={onPick}
+      />,
+      { contextOverrides: { discreet: true } },
+    );
+    expect(screen.queryByText(/Private Landlord/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Your contact ••••/)).toBeInTheDocument();
+  });
+
   it("discards a stale in-flight ZNS resolution if the resolver cache is cleared mid-flight", async () => {
     let resolveIpc!: (v: unknown) => void;
     (ipcRenderer.invoke as jest.Mock).mockReturnValueOnce(new Promise((r) => (resolveIpc = r)));

@@ -119,7 +119,7 @@ const ToAddrBox = ({
   const context = useContext(ContextApp);
   const { addressBook, addressesUnified, addressesTransparent } = context;
   const { t } = useI18n();
-  const { hide } = useDiscreet();
+  const { discreet, hide } = useDiscreet();
 
   const [toLocal, setToLocal] = useState<string>(toaddr.to);
   const [amountLocal, setAmountLocal] = useState<number>(toaddr.amount);
@@ -445,10 +445,10 @@ const ToAddrBox = ({
   ) : shownContactLabel ? (
     <Badge
       tone="contact"
-      title={shownContactLabel}
+      title={discreet ? undefined : shownContactLabel}
       style={{ display: "inline-block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}
     >
-      {t("sendscreen.contact-tag", { name: shownContactLabel })}
+      {t("sendscreen.contact-tag", { name: hide(shownContactLabel) })}
     </Badge>
   ) : addressKind !== undefined ? (
     <Badge tone={shielded ? "accent" : "transparent"}>
